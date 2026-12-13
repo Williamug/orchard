@@ -52,6 +52,14 @@ class ReporterTest extends TestCase
         self::assertStringContainsString('Total time: 2m 5s', $text);
     }
 
+    public function testScanSeparatesGitStateFromPath(): void
+    {
+        $output = new BufferedOutput();
+        (new Reporter())->renderScanHuman($output, [new Project('app', '/tmp/app', null, null, true, false)]);
+
+        self::assertStringContainsString('• app [dirty] /tmp/app', $output->fetch());
+    }
+
     public function testJsonUpdateIncludesErrorAndBranch(): void
     {
         $output = new BufferedOutput();
