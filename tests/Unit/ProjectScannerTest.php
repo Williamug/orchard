@@ -7,10 +7,13 @@ namespace Orchard\Tests\Unit;
 use Orchard\Service\GitGuard;
 use Orchard\Service\LaravelDetector;
 use Orchard\Service\ProjectScanner;
+use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\TestCase;
 
 class ProjectScannerTest extends TestCase
 {
+    use RemovesDirectories;
+
     private string $tmpDir;
     private ProjectScanner $scanner;
 
@@ -122,7 +125,6 @@ class ProjectScannerTest extends TestCase
         symlink($this->tmpDir . '/release-42', $this->tmpDir . '/current');
 
         $projects = $this->scanner->scan($this->tmpDir . '/current');
-        unlink($this->tmpDir . '/current');
 
         self::assertSame(['current'], array_column($projects, 'name'));
     }
@@ -158,22 +160,5 @@ class ProjectScannerTest extends TestCase
         file_put_contents($dir . '/composer.json', json_encode([
             'require' => ['symfony/console' => '^7.0'],
         ]));
-    }
-
-    private function removeDir(string $dir): void
-    {
-        if (!is_dir($dir)) {
-            return;
-        }
-
-        foreach (scandir($dir) ?: [] as $file) {
-            if ($file === '.' || $file === '..') {
-                continue;
-            }
-            $target = $dir . '/' . $file;
-            is_dir($target) ? $this->removeDir($target) : unlink($target);
-        }
-
-        rmdir($dir);
     }
 }

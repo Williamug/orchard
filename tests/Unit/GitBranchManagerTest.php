@@ -6,11 +6,14 @@ namespace Orchard\Tests\Unit;
 
 use Orchard\Exception\OrchardException;
 use Orchard\Service\GitBranchManager;
+use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
 class GitBranchManagerTest extends TestCase
 {
+    use RemovesDirectories;
+
     private string $tmpDir;
     private GitBranchManager $manager;
 
@@ -65,22 +68,5 @@ class GitBranchManagerTest extends TestCase
         $branch = 'feature/current';
         $this->manager->createBranch($this->tmpDir, $branch);
         self::assertSame($branch, $this->manager->getCurrentBranch($this->tmpDir));
-    }
-
-    private function removeDir(string $dir): void
-    {
-        if (!is_dir($dir)) {
-            return;
-        }
-
-        foreach (scandir($dir) ?: [] as $file) {
-            if ($file === '.' || $file === '..') {
-                continue;
-            }
-            $target = $dir . '/' . $file;
-            is_dir($target) ? $this->removeDir($target) : unlink($target);
-        }
-
-        rmdir($dir);
     }
 }

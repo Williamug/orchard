@@ -181,8 +181,8 @@ class Reporter
 
         foreach ($projects as $project) {
             $git = match (true) {
-                !$project->isGitRepo => ' <comment>[no git]</comment>',
-                !$project->isGitClean => ' <error>[dirty]</error>',
+                !$project->isGitRepo => '<comment>[no git]</comment> ',
+                !$project->isGitClean => '<error>[dirty]</error> ',
                 default => '',
             };
 

@@ -5,7 +5,7 @@
 
 **Orchard** is a lightweight, high-performance PHP CLI tool designed for safe, centralized bulk dependency maintenance across multiple Laravel projects.
 
-Whether you manage a handful of sites or a massive fleet of Laravel applications, Orchard provides a unified interface to scan, audit, and update them all without ever risking your data.
+Whether you manage a handful of sites or a massive fleet of Laravel applications, Orchard provides a unified interface to scan, check and update them all, with safeguards for your uncommitted work.
 
 ---
 
@@ -28,53 +28,42 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 - **PHP 8.2+**
 - **Composer** (available in your PATH)
 - **Git** (available in your PATH)
-- **OS**: Linux, macOS, or Windows
+- **OS**: Linux, macOS, or Windows. The test suite runs on Linux and Windows.
 
 ---
 
 ## Installation
 
+### Download (Recommended)
+
+Each [release](https://github.com/Williamug/orchard/releases/latest) includes Orchard as a single PHAR file.
+
+**Linux and macOS**:
+```bash
+curl -fL -o orchard.phar https://github.com/Williamug/orchard/releases/latest/download/orchard.phar
+chmod +x orchard.phar
+sudo mv orchard.phar /usr/local/bin/orchard
+```
+
+**Windows**:
+1. Create a directory for your CLI tools, such as `C:\bin`, and save [orchard.phar](https://github.com/Williamug/orchard/releases/latest/download/orchard.phar) there.
+2. In the same directory, create a file named `orchard.bat` with this content:
+   ```batch
+   @php "%~dp0orchard.phar" %*
+   ```
+3. Add the directory to your `PATH` environment variable.
+
+Check that it works with `orchard --version`.
+
 ### From Source
 ```bash
 git clone https://github.com/Williamug/orchard.git
 cd orchard
-composer install --no-dev
-chmod +x bin/orchard
+composer install
+php bin/orchard --version
 ```
 
-### Build as PHAR (Recommended for Global Use)
-Building Orchard as a PHAR (PHP Archive) makes it a single portable executable that you can run from anywhere on your system.
-
-1. **Compile the PHAR**: Run the build script defined in `composer.json` (which uses `humbug/box`).
-   ```bash
-   php vendor/bin/box compile
-   ```
-   *This generates `dist/orchard.phar`.*
-
-2. **Make it Global**:
-
-   **Unix (Linux/macOS)**:
-   Move the generated file to a directory in your system's PATH and make it executable.
-   ```bash
-   # Move to global bin
-   sudo mv dist/orchard.phar /usr/local/bin/orchard
-
-   # Ensure it is executable
-   sudo chmod +x /usr/local/bin/orchard
-   ```
-
-   **Windows**:
-   1. Create a directory for your CLI tools (e.g., `C:\bin`) and move `dist/orchard.phar` there.
-   2. Create a file named `orchard.bat` in that same directory with the following content:
-      ```batch
-      @php "%~dp0orchard.phar" %*
-      ```
-   3. Add `C:\bin` to your system's **Environment Variables** -> **PATH**.
-
-3. **Verify**: You can now run `orchard` from any directory.
-   ```bash
-   orchard --version
-   ```
+To build the PHAR yourself, run `composer build`. It creates `dist/orchard.phar`.
 
 ---
 
@@ -126,6 +115,10 @@ orchard update --interactive
 orchard update --auto-branch --dry-run
 ```
 
+An update changes `composer.lock`, so Orchard skips that project as `DIRTY_GIT` next time until you commit or discard the change.
+
+> **Note:** `composer update` runs the scripts and plugins of each project, with your permissions. Only update projects you trust.
+
 A dry run never modifies your projects: it runs no `composer update` and creates no branches.
 
 In interactive mode, answer with project names or numbers separated by commas. If several projects share a name, use their numbers.
@@ -141,6 +134,39 @@ orchard self-update
 ```
 
 The download is only installed if it matches the SHA-256 checksum published by GitHub. If Orchard is installed in a system directory such as `/usr/local/bin`, run the command with `sudo`.
+
+On Windows, v1.1.0 cannot replace itself. Download the new version manually once; later versions can update themselves.
+
+---
+
+## Skipped and Failed Projects
+
+`update` gives a reason for every project it skips or could not prepare:
+
+| Reason | Meaning | What to do |
+| :--- | :--- | :--- |
+| `DIRTY_GIT` | The repository has uncommitted changes | Commit or stash them |
+| `NOT_GIT_REPO` | The project is not in a git repository | Run `git init` and commit |
+| `BRANCH_EXISTS` | The update branch exists but is not checked out | Check it out to continue on it, or delete it |
+| `BRANCH_FAILED` | Git could not create the update branch | See the error shown below the project |
+| `DRY_RUN` | The project would be updated | Run again without `--dry-run` |
+
+---
+
+## JSON Output
+
+`scan`, `status`, `outdated` and `update` accept `--json`.
+
+| Command | Structure |
+| :--- | :--- |
+| `scan` | List of `name`, `path`, `laravel_version`, `php_constraint`, `git_status` |
+| `status` | The same, plus `composer` (the Composer version) |
+| `outdated` | List of `project`, `path`, `failed`, `error`, `packages` (as returned by `composer outdated`) |
+| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `error`) |
+
+`git_status` is `clean`, `dirty` or `NOT_GIT_REPO`. An update's `status` is `success`, `skipped` or `failed`. Times are in seconds.
+
+If the command itself cannot run, the output is `{"error": "…"}` and the exit code is `2`.
 
 ---
 
@@ -160,14 +186,24 @@ Set persistent defaults by creating a `~/.orchard.json` file. This is ideal for 
 }
 ```
 
+| Setting | Meaning | Default |
+| :--- | :--- | :--- |
+| `base_path` | Directory to scan. Absolute, or starting with `~/` | Current directory |
+| `parallel` | Number of projects to update at once, up to twice your CPU cores | `2` |
+| `recursive` | Scan all subdirectories, not only the first level | `false` |
+| `exclude` | Directory names of projects to ignore | `[]` |
+| `auto_branch` | Create an update branch before each update | `false` |
+| `branch_prefix` | Start of the branch name. The date is appended | `chore/orchard-update` |
+| `timeout` | Seconds allowed per project in `update` and `outdated`. `0` means no limit | `0` |
+
 **Resolution Priority:**
 1.  Explicit CLI Flags (e.g., `--parallel=10`)
 2.  `~/.orchard.json` values
 3.  Internal Defaults (2 parallel processes, current directory)
 
-`exclude` and `base_path` apply to every command that scans for projects. `base_path` must be absolute or start with `~/`.
+`--exclude` replaces the configured list, it does not add to it.
 
-Orchard stops with exit code `2` if the file is not valid JSON, contains an unknown setting or a wrong value, or if `base_path` does not exist. With `--json`, the message is returned as `{"error": "…"}`.
+Orchard stops with exit code `2` if the file is not valid JSON, contains an unknown setting or a wrong value, or if `base_path` does not exist.
 
 ---
 
@@ -187,14 +223,14 @@ Orchard is built for developers who care about stability. We follow strict safet
 | Code | Meaning |
 | :--- | :--- |
 | `0` | **Success** — All projects updated or skipped safely. |
-| `1` | **Warning** — One or more project updates failed. |
-| `2` | **Error** — Invalid configuration or system environment issues. |
+| `1` | **Warning** — One or more project updates failed, or `self-update` failed. |
+| `2` | **Error** — Invalid configuration, path or combination of options. |
 
 ---
 
 ## Development & Testing
 
-We maintain a 100% pass rate on our test suite. To contribute:
+To run the test suite:
 ```bash
 composer install
 ./vendor/bin/phpunit --testdox

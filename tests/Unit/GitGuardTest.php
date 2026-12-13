@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Orchard\Tests\Unit;
 
 use Orchard\Service\GitGuard;
+use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
 class GitGuardTest extends TestCase
 {
+    use RemovesDirectories;
+
     public function testIsRepoReturnsTrueForGitRepository(): void
     {
         $tmpDir = sys_get_temp_dir() . '/orchard_git_' . uniqid();
@@ -81,28 +84,5 @@ class GitGuardTest extends TestCase
         self::assertSame(realpath($tmpDir), realpath((string) $guard->getRoot($tmpDir . '/apps/api')));
 
         $this->removeDir($tmpDir);
-    }
-
-    private function removeDir(string $dir): void
-    {
-        if (!is_dir($dir)) {
-            return;
-        }
-
-        foreach (scandir($dir) ?: [] as $file) {
-            if ($file === '.' || $file === '..') {
-                continue;
-            }
-
-            $target = $dir . '/' . $file;
-
-            if (is_dir($target)) {
-                $this->removeDir($target);
-            } else {
-                unlink($target);
-            }
-        }
-
-        rmdir($dir);
     }
 }
