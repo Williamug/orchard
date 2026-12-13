@@ -9,6 +9,7 @@ use Orchard\DTO\Project;
 use Orchard\DTO\StatusResult;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -19,6 +20,8 @@ class Reporter
     private const ICON_SKIPPED = '⚠';
     private const ICON_FAILED  = '✖';
     private const ICON_TREE    = '🍃';
+
+    private const MAX_ERROR_LINES = 20;
 
     // -------------------------------------------------------------------------
     // Update reporting
@@ -43,6 +46,12 @@ class Reporter
                 : sprintf(' [%.1fs]', $result->duration);
 
             $output->writeln(sprintf('  %s <options=bold>%s</> — %s%s', $icon, $result->project->name, $result->status->value, $detail));
+
+            if ($result->branch !== null) {
+                $output->writeln(sprintf('      <comment>on branch %s</comment>', $result->branch));
+            }
+
+            $this->renderErrorDetail($output, $result->errorDetail());
         }
 
         $this->renderUpdateSummary($output, $results, $totalTime);
@@ -68,10 +77,16 @@ class Reporter
                 'status'   => $r->status->value,
                 'reason'   => $r->reason,
                 'duration' => round($r->duration, 2),
+                'branch'   => $r->branch,
+                'error'    => $r->errorDetail() !== '' ? $r->errorDetail() : null,
             ], $results),
         ];
 
-        $output->writeln(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        // Captured process output is not guaranteed to be valid UTF-8
+        $output->writeln(json_encode(
+            $payload,
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+        ));
     }
 
     // -------------------------------------------------------------------------
@@ -247,6 +262,25 @@ class Reporter
     // Private helpers
     // -------------------------------------------------------------------------
 
+    private function renderErrorDetail(OutputInterface $output, string $error): void
+    {
+        if ($error === '') {
+            return;
+        }
+
+        $lines  = preg_split('/\R/', $error) ?: [];
+        $hidden = count($lines) - self::MAX_ERROR_LINES;
+
+        if ($hidden > 0) {
+            $output->writeln(sprintf('      <comment>… %d earlier line(s) hidden, use --json for the full output</comment>', $hidden));
+            $lines = array_slice($lines, -self::MAX_ERROR_LINES);
+        }
+
+        foreach ($lines as $line) {
+            $output->writeln('      ' . OutputFormatter::escape($line));
+        }
+    }
+
     /**
      * @param list<UpdateResult> $results
      */
@@ -254,8 +288,8 @@ class Reporter
     {
         $counts = $this->countResults($results);
 
-        $minutes = (int) ($totalTime / 60);
-        $seconds = (int) ($totalTime % 60);
+        $minutes = intdiv((int) $totalTime, 60);
+        $seconds = (int) $totalTime % 60;
         $timeStr = $minutes > 0
             ? sprintf('%dm %ds', $minutes, $seconds)
             : sprintf('%ds', $seconds);

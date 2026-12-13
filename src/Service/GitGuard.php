@@ -21,6 +21,23 @@ class GitGuard
             && trim($process->getOutput()) === 'true';
     }
 
+    /**
+     * Absolute path of the repository containing $path, or null if there is none.
+     */
+    public function getRoot(string $path): ?string
+    {
+        $process = new Process(
+            command: ['git', 'rev-parse', '--show-toplevel'],
+            cwd: $path,
+        );
+
+        $process->run();
+
+        $root = rtrim($process->getOutput(), "\r\n");
+
+        return $process->isSuccessful() && $root !== '' ? $root : null;
+    }
+
     public function isClean(string $path): bool
     {
         $process = new Process(

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Orchard\Tests\Unit;
 
+use Orchard\Exception\OrchardException;
 use Orchard\Service\GitBranchManager;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
@@ -44,11 +45,16 @@ class GitBranchManagerTest extends TestCase
     public function testCreateBranch(): void
     {
         $branch = 'feature/test-branch';
-        self::assertTrue($this->manager->createBranch($this->tmpDir, $branch));
+        $this->manager->createBranch($this->tmpDir, $branch);
         self::assertTrue($this->manager->branchExists($this->tmpDir, $branch));
+    }
 
-        // Cannot create existing
-        self::assertFalse($this->manager->createBranch($this->tmpDir, $branch));
+    public function testCreateBranchReportsGitError(): void
+    {
+        $this->expectException(OrchardException::class);
+        $this->expectExceptionMessage('not a valid branch name');
+
+        $this->manager->createBranch($this->tmpDir, 'bad name');
     }
 
     public function testGetCurrentBranch(): void

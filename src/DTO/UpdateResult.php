@@ -4,13 +4,6 @@ declare(strict_types=1);
 
 namespace Orchard\DTO;
 
-enum UpdateStatus: string
-{
-    case SUCCESS = 'success';
-    case SKIPPED = 'skipped';
-    case FAILED  = 'failed';
-}
-
 final readonly class UpdateResult
 {
     public function __construct(
@@ -20,8 +13,21 @@ final readonly class UpdateResult
         public float $duration,
         public string $output,
         public string $errorOutput,
-        public ?string $branchCreated = null,
+        /** Update branch the project was left on, if auto-branching was used */
+        public ?string $branch = null,
     ) {}
+
+    /**
+     * What went wrong. Composer reports most errors on stderr, but not all.
+     */
+    public function errorDetail(): string
+    {
+        if ($this->status !== UpdateStatus::FAILED) {
+            return '';
+        }
+
+        return trim($this->errorOutput) !== '' ? trim($this->errorOutput) : trim($this->output);
+    }
 
     public static function skipped(Project $project, string $reason): self
     {
@@ -35,7 +41,7 @@ final readonly class UpdateResult
         );
     }
 
-    public static function success(Project $project, float $duration, string $output, ?string $branchCreated = null): self
+    public static function success(Project $project, float $duration, string $output, ?string $branch = null): self
     {
         return new self(
             project: $project,
@@ -44,19 +50,26 @@ final readonly class UpdateResult
             duration: $duration,
             output: $output,
             errorOutput: '',
-            branchCreated: $branchCreated,
+            branch: $branch,
         );
     }
 
-    public static function failed(Project $project, float $duration, string $output, string $errorOutput): self
-    {
+    public static function failed(
+        Project $project,
+        string $reason,
+        float $duration = 0.0,
+        string $output = '',
+        string $errorOutput = '',
+        ?string $branch = null,
+    ): self {
         return new self(
             project: $project,
             status: UpdateStatus::FAILED,
-            reason: 'Composer exited with non-zero code',
+            reason: $reason,
             duration: $duration,
             output: $output,
             errorOutput: $errorOutput,
+            branch: $branch,
         );
     }
 

@@ -69,6 +69,20 @@ class GitGuardTest extends TestCase
         $this->removeDir($tmpDir);
     }
 
+    public function testGetRootFindsContainingRepository(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/orchard_root_' . uniqid();
+        mkdir($tmpDir . '/apps/api', 0755, true);
+
+        $guard = new GitGuard();
+        self::assertNull($guard->getRoot($tmpDir . '/apps/api'));
+
+        (new Process(['git', 'init'], $tmpDir))->run();
+        self::assertSame(realpath($tmpDir), realpath((string) $guard->getRoot($tmpDir . '/apps/api')));
+
+        $this->removeDir($tmpDir);
+    }
+
     private function removeDir(string $dir): void
     {
         if (!is_dir($dir)) {
