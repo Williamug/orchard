@@ -16,7 +16,6 @@ class UpdateOrchestrator
 {
     private const SKIP_REASON_DIRTY         = 'DIRTY_GIT';
     private const SKIP_REASON_NO_REPO       = 'NOT_GIT_REPO';
-    private const SKIP_REASON_EXCLUDED      = 'EXCLUDED';
     private const SKIP_REASON_BRANCH_EXISTS = 'BRANCH_EXISTS';
     private const FAIL_REASON_BRANCH        = 'BRANCH_FAILED';
 
@@ -34,13 +33,11 @@ class UpdateOrchestrator
      * Results are returned in the same order as $projects.
      *
      * @param list<Project> $projects
-     * @param list<string>  $exclude
      * @param int           $timeout Seconds allowed per project, or 0 for no limit
      * @return list<UpdateResult>
      */
     public function run(
         array $projects,
-        array $exclude = [],
         bool $dryRun = false,
         int $parallel = 1,
         ?string $autoBranchName = null,
@@ -59,7 +56,7 @@ class UpdateOrchestrator
                 $project = $queue[$index];
                 unset($queue[$index]);
 
-                $started = $this->start($project, $exclude, $dryRun, $autoBranchName, $timeout, $repoBlock);
+                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $repoBlock);
 
                 if ($started instanceof UpdateResult) {
                     $results[$index] = $started;
@@ -115,21 +112,15 @@ class UpdateOrchestrator
     /**
      * Start updating a project, or return its result if there is nothing to run.
      *
-     * @param list<string> $exclude
      * @param array<string, array{status: UpdateStatus, reason: string, error: string}|null> $repoBlock
      */
     private function start(
         Project $project,
-        array $exclude,
         bool $dryRun,
         ?string $autoBranchName,
         int $timeout,
         array &$repoBlock,
     ): Process|UpdateResult {
-        if (in_array($project->name, $exclude, true)) {
-            return UpdateResult::skipped($project, self::SKIP_REASON_EXCLUDED);
-        }
-
         $branch = null;
 
         try {

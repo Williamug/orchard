@@ -31,27 +31,22 @@ class OutdatedRunner
             return OutdatedResult::failed($projectName, $projectPath, sprintf('Timed out after %ds', $timeout));
         }
 
-        // composer outdated exits 1 when there are outdated packages (not an error)
-        // It only truly fails if JSON output is unparseable or process crashes
-        $output = trim($process->getOutput());
+        $data = json_decode($process->getOutput(), true);
 
-        if ($output === '') {
-            // No output at all — likely an error
-            if (!$process->isSuccessful() && trim($process->getErrorOutput()) !== '') {
-                return OutdatedResult::failed($projectName, $projectPath, $process->getErrorOutput());
-            }
-
-            return OutdatedResult::success($projectName, $projectPath, []);
+        // The "installed" key is present even when nothing is outdated
+        if (isset($data['installed'])) {
+            return OutdatedResult::success($projectName, $projectPath, $data['installed']);
         }
 
-        $data = json_decode($output, true);
-
-        if (!is_array($data)) {
-            return OutdatedResult::failed($projectName, $projectPath, 'Failed to parse composer outdated JSON output.');
+        // Composer answers with an empty list, and no error, when nothing is installed
+        if ($data === [] && $process->isSuccessful()) {
+            return OutdatedResult::failed($projectName, $projectPath, 'Dependencies are not installed. Run "composer install" first.');
         }
 
-        $packages = $data['installed'] ?? [];
-
-        return OutdatedResult::success($projectName, $projectPath, $packages);
+        return OutdatedResult::failed(
+            $projectName,
+            $projectPath,
+            trim($process->getErrorOutput()) ?: 'Composer returned an unexpected response.',
+        );
     }
 }

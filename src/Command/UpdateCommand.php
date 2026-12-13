@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Orchard\Command;
 
 use Orchard\DTO\Config;
+use Orchard\DTO\Project;
 use Orchard\Exception\OrchardException;
 use Orchard\Service\ConfigLoader;
 use Orchard\Service\ProjectScanner;
+use Orchard\Service\ProjectSelector;
 use Orchard\Service\Reporter;
 use Orchard\Service\UpdateOrchestrator;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -28,6 +31,7 @@ class UpdateCommand extends ProjectCommand
         ProjectScanner $scanner,
         Reporter $reporter,
         private readonly UpdateOrchestrator $orchestrator,
+        private readonly ProjectSelector $selector,
     ) {
         parent::__construct($configLoader, $scanner, $reporter);
     }
@@ -46,6 +50,12 @@ class UpdateCommand extends ProjectCommand
 
     protected function handle(InputInterface $input, OutputInterface $output, Config $config, bool $json): int
     {
+        $interactive = (bool) $input->getOption('interactive');
+
+        if ($interactive && ($json || !$input->isInteractive())) {
+            throw OrchardException::invalidConfig('--interactive cannot be combined with --json or --no-interaction');
+        }
+
         $dryRun     = (bool) $input->getOption('dry-run');
         $parallel   = $this->resolveParallel($input, $config);
         $autoBranch = $this->resolveAutoBranch($input, $config);
@@ -56,7 +66,7 @@ class UpdateCommand extends ProjectCommand
             return Command::SUCCESS;
         }
 
-        if ($input->getOption('interactive') && !$json) {
+        if ($interactive) {
             $projects = $this->promptForProjects($input, $output, $projects);
             if ($projects === []) {
                 $output->writeln('<comment>No projects selected. Aborting.</comment>');
@@ -131,34 +141,23 @@ class UpdateCommand extends ProjectCommand
     }
 
     /**
-     * @param list<\Orchard\DTO\Project> $projects
-     * @return list<\Orchard\DTO\Project>
+     * @param non-empty-list<Project> $projects
+     * @return list<Project>
      */
     private function promptForProjects(InputInterface $input, OutputInterface $output, array $projects): array
     {
-        $choices = [];
-        foreach ($projects as $index => $project) {
-            $choices[$project->name] = $project->name . ' <comment>(' . $project->path . ')</comment>';
-        }
-
         $question = new ChoiceQuestion(
-            'Select projects to update (comma separated names, or indices):',
-            array_values($choices)
+            'Select projects to update (names or numbers, separated by commas):',
+            array_map(
+                static fn (Project $p) => OutputFormatter::escape($p->name)
+                    . ' <comment>(' . OutputFormatter::escape($p->path) . ')</comment>',
+                $projects,
+            ),
         );
         $question->setMultiselect(true);
+        $question->setAutocompleterValues(array_unique(array_column($projects, 'name')));
+        $question->setValidator(fn (?string $answer) => $this->selector->select($projects, (string) $answer));
 
-        $helper   = $this->getHelper('question');
-        $selected = $helper->ask($input, $output, $question);
-
-        // Map back to Project DTOs
-        $selectedNames = [];
-        foreach ($selected as $choice) {
-            // Choice is the value from the array, e.g. "my-project <comment>(/path)</comment>"
-            // ChoiceQuestion returns the string if we pass indexed array, or key if we pass associative.
-            // Let's use name directly by using names as choices.
-            $selectedNames[] = explode(' ', $choice)[0];
-        }
-
-        return array_values(array_filter($projects, fn($p) => in_array($p->name, $selectedNames, true)));
+        return $this->getHelper('question')->ask($input, $output, $question);
     }
 }

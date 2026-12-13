@@ -150,6 +150,46 @@ class ApplicationTest extends TestCase
         self::assertSame(2, $result['summary']['failed']);
     }
 
+    #[TestWith(['app-b'])]
+    #[TestWith(['1'])]
+    #[TestWith(['nope', 'app-b'])]
+    public function testInteractiveSelection(string ...$answers): void
+    {
+        $this->tester->setInputs($answers);
+        $this->tester->run(
+            ['command' => 'update', '--path' => $this->fleet, '--interactive' => true, '--dry-run' => true],
+            ['interactive' => true],
+        );
+
+        $display = $this->tester->getDisplay();
+        self::assertStringContainsString('updating 1 project(s)', $display);
+        self::assertStringContainsString('app-b — skipped (DRY_RUN)', $display);
+    }
+
+    public function testInteractiveWithEmptyAnswerSelectsNothing(): void
+    {
+        $this->tester->setInputs(['']);
+        $exitCode = $this->tester->run(
+            ['command' => 'update', '--path' => $this->fleet, '--interactive' => true],
+            ['interactive' => true],
+        );
+
+        self::assertSame(0, $exitCode);
+        self::assertStringContainsString('No projects selected', $this->tester->getDisplay());
+    }
+
+    #[TestWith(['--json'])]
+    #[TestWith(['--no-interaction'])]
+    public function testInteractiveRejectsConflictingOptions(string $option): void
+    {
+        $exitCode = $this->tester->run(
+            ['command' => 'update', '--path' => $this->fleet, '--interactive' => true, $option => true],
+        );
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('--interactive cannot be combined', $this->tester->getDisplay());
+    }
+
     #[TestWith(['0'])]
     #[TestWith(['many'])]
     #[TestWith(['3x'])]

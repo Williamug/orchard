@@ -24,13 +24,15 @@ class ProjectScanner
     ) {}
 
     /**
+     * Find Laravel projects in $basePath, which can itself be one.
+     *
      * @param list<string> $exclude
      * @return list<Project>
      */
     public function scan(string $basePath, bool $recursive = false, array $exclude = []): array
     {
         $projects = [];
-        $depth    = $recursive ? '>= 1' : '== 1';
+        $depth    = $recursive ? '>= 0' : '<= 1';
 
         $finder = (new Finder())
             ->files()
@@ -39,11 +41,17 @@ class ProjectScanner
             ->exclude(self::IGNORED_DIRECTORIES)
             ->ignoreDotFiles(false)
             ->ignoreVCS(true)
+            ->sortByName()
             ->in($basePath);
 
         foreach ($this->iterate($finder) as $file) {
             $projectPath = $file->getPath();
             $projectName = basename($projectPath);
+
+            // Only resolve paths without a usable name, so that symlinks keep theirs
+            if (in_array($projectName, ['.', '..'], true)) {
+                $projectName = basename(realpath($projectPath) ?: $projectPath);
+            }
 
             // Skip excluded projects
             if (in_array($projectName, $exclude, true)) {
