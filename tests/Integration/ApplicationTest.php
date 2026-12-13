@@ -6,6 +6,7 @@ namespace Orchard\Tests\Integration;
 
 use Orchard\Application;
 use Orchard\Service\ConfigLoader;
+use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +19,8 @@ use Symfony\Component\Process\Process;
  */
 class ApplicationTest extends TestCase
 {
+    use RemovesDirectories;
+
     private string $tmpDir;
     private string $home;
     private string $fleet;
@@ -45,7 +48,7 @@ class ApplicationTest extends TestCase
 
     protected function tearDown(): void
     {
-        (new Process(['rm', '-rf', $this->tmpDir]))->run();
+        $this->removeDir($this->tmpDir);
     }
 
     public function testUsesBasePathFromConfig(): void

@@ -8,14 +8,15 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
 
     strategy:
       fail-fast: false
       matrix:
-        php: [8.2, 8.3, 8.4]
+        os: [ ubuntu-latest, windows-latest ]
+        php: [ '8.2', '8.3', '8.4' ]
 
-    name: PHP ${{ matrix.php }}
+    name: PHP ${{ matrix.php }} (${{ matrix.os }})
 
     steps:
       - name: Checkout code
@@ -25,7 +26,6 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick
           coverage: none
 
       - name: Install dependencies
@@ -35,8 +35,14 @@ jobs:
         run: vendor/bin/phpunit --testdox
 
   phar:
-    runs-on: ubuntu-latest
-    name: PHAR build
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+
+    name: PHAR build (${{ matrix.os }})
 
     steps:
       - name: Checkout code

@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Orchard\Tests\Unit;
 
 use Orchard\Service\LaravelDetector;
+use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\TestCase;
 
 class LaravelDetectorTest extends TestCase
 {
+    use RemovesDirectories;
+
     private LaravelDetector $detector;
     private string $tmpDir;
 
@@ -116,22 +119,5 @@ class LaravelDetectorTest extends TestCase
     private function writeComposerJson(string $path, array $data): void
     {
         file_put_contents($path . '/composer.json', json_encode($data, JSON_PRETTY_PRINT));
-    }
-
-    private function removeDir(string $dir): void
-    {
-        if (!is_dir($dir)) {
-            return;
-        }
-
-        foreach (scandir($dir) ?: [] as $file) {
-            if ($file === '.' || $file === '..') {
-                continue;
-            }
-            $target = $dir . '/' . $file;
-            is_dir($target) ? $this->removeDir($target) : unlink($target);
-        }
-
-        rmdir($dir);
     }
 }

@@ -11,6 +11,7 @@ use Orchard\Service\ComposerRunner;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
 use Orchard\Service\UpdateOrchestrator;
+use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
@@ -21,6 +22,8 @@ use Symfony\Component\Process\Process;
  */
 class UpdateOrchestratorTest extends TestCase
 {
+    use RemovesDirectories;
+
     private const BRANCH = 'chore/orchard-update-2026-02-19';
 
     private string $tmpDir;
@@ -50,7 +53,7 @@ class UpdateOrchestratorTest extends TestCase
 
     protected function tearDown(): void
     {
-        (new Process(['rm', '-rf', $this->tmpDir]))->run();
+        $this->removeDir($this->tmpDir);
     }
 
     public function testSkipsDirtyRepository(): void
