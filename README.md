@@ -128,6 +128,10 @@ orchard update --auto-branch --dry-run
 
 A dry run never modifies your projects: it runs no `composer update` and creates no branches.
 
+With `--auto-branch`, a project is skipped if the branch already exists, unless that branch is checked out and clean. In that case Orchard continues on it.
+
+When an update fails, Orchard shows Composer's error and leaves the project as it is, so you can inspect it. Set `timeout` (in seconds) in your configuration to fail updates that take too long.
+
 ### 5. Self-Update (`self-update`)
 If you are running the PHAR version, you can update Orchard itself to the latest release:
 ```bash
@@ -163,7 +167,7 @@ Set persistent defaults by creating a `~/.orchard.json` file. This is ideal for 
 
 Orchard is built for developers who care about stability. We follow strict safety rules:
 
-1.  **Strict Git Isolation**: If `git status` shows uncommitted changes, Orchard skips the project. No exceptions.
+1.  **Strict Git Isolation**: If `git status` shows uncommitted changes, Orchard skips the project. No exceptions. This is checked again right before each repository is updated. Projects sharing a repository are checked together, once per run.
 2.  **No Constraint Tampering**: Orchard runs `composer update`. It **never** touches your `composer.json` version ranges.
 3.  **No Ghost Commits**: Orchard creates branches (if enabled) but **never** performs `git commit` or `git push`. You remain in control of the final merge.
 4.  **Error Isolation**: A crash or failure in one project is isolated. Orchard continues with the rest and provides a summary report at the end.

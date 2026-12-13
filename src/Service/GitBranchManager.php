@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Orchard\Service;
 
+use Orchard\Exception\OrchardException;
 use Symfony\Component\Process\Process;
 
 class GitBranchManager
@@ -21,12 +22,13 @@ class GitBranchManager
             && trim($process->getOutput()) !== '';
     }
 
-    public function createBranch(string $path, string $branch): bool
+    /**
+     * Create a branch and check it out.
+     *
+     * @throws OrchardException if git refuses, for example because the branch exists
+     */
+    public function createBranch(string $path, string $branch): void
     {
-        if ($this->branchExists($path, $branch)) {
-            return false;
-        }
-
         $process = new Process(
             command: ['git', 'checkout', '-b', $branch],
             cwd: $path,
@@ -34,7 +36,9 @@ class GitBranchManager
 
         $process->run();
 
-        return $process->isSuccessful();
+        if (!$process->isSuccessful()) {
+            throw OrchardException::branchFailed($branch, trim($process->getErrorOutput()));
+        }
     }
 
     public function getCurrentBranch(string $path): ?string

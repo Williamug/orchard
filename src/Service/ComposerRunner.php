@@ -8,33 +8,25 @@ use Symfony\Component\Process\Process;
 
 class ComposerRunner
 {
-    private const COMPOSER_COMMAND = ['composer', 'update', '--with-all-dependencies', '--no-interaction', '--ansi'];
+    // Output is only captured for error reports, so colours and progress bars are noise
+    private const UPDATE_COMMAND = [
+        'composer', 'update', '--with-all-dependencies', '--no-interaction', '--no-ansi', '--no-progress',
+    ];
 
     public function __construct(
         private readonly int $timeout = 0,
     ) {}
 
     /**
-     * @return array{exitCode: int, output: string, errorOutput: string, duration: float}
+     * Build the update process without starting it, so the caller controls scheduling.
      */
-    public function update(string $path): array
+    public function createUpdateProcess(string $path): Process
     {
-        $process = new Process(
-            command: self::COMPOSER_COMMAND,
+        return new Process(
+            command: self::UPDATE_COMMAND,
             cwd: $path,
             timeout: $this->timeout > 0 ? $this->timeout : null,
         );
-
-        $start = microtime(true);
-        $process->run();
-        $duration = microtime(true) - $start;
-
-        return [
-            'exitCode'    => $process->getExitCode() ?? 1,
-            'output'      => $process->getOutput(),
-            'errorOutput' => $process->getErrorOutput(),
-            'duration'    => $duration,
-        ];
     }
 
     public function getVersion(string $path): ?string
