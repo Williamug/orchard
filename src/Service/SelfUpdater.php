@@ -1,0 +1,81 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Orchard\Service;
+
+use Orchard\DTO\Release;
+use Orchard\Exception\OrchardException;
+
+class SelfUpdater
+{
+    private const LATEST_RELEASE_URL = 'https://api.github.com/repos/Williamug/orchard/releases/latest';
+    private const USER_AGENT         = 'Orchard-CLI-Updater';
+
+    /**
+     * @throws OrchardException
+     */
+    public function latestRelease(): Release
+    {
+        $stream = $this->open(self::LATEST_RELEASE_URL, 'Accept: application/vnd.github+json');
+        $data   = json_decode((string) stream_get_contents($stream), true);
+        fclose($stream);
+
+        return Release::fromGitHub(is_array($data) ? $data : []);
+    }
+
+    /**
+     * Download a release and replace $target with it, once the checksum matches.
+     *
+     * @throws OrchardException if anything goes wrong, leaving $target untouched
+     */
+    public function install(Release $release, string $target): void
+    {
+        // Same directory as the target, so that the final rename is atomic
+        $temporary = $target . '.tmp';
+
+        if (!is_writable(dirname($target))) {
+            throw OrchardException::updateFailed(sprintf('no permission to write to %s', dirname($target)));
+        }
+
+        try {
+            $stream = $this->open($release->downloadUrl);
+            $copied = @file_put_contents($temporary, $stream);
+            fclose($stream);
+
+            if ($copied === false) {
+                throw OrchardException::updateFailed(sprintf('could not write %s', $temporary));
+            }
+
+            if (!hash_equals($release->sha256, (string) hash_file('sha256', $temporary))) {
+                throw OrchardException::updateFailed('the download does not match its published checksum');
+            }
+
+            if (!@chmod($temporary, fileperms($target)) || !@rename($temporary, $target)) {
+                throw OrchardException::updateFailed(sprintf('could not replace %s', $target));
+            }
+        } finally {
+            if (file_exists($temporary)) {
+                unlink($temporary);
+            }
+        }
+    }
+
+    /**
+     * @return resource
+     */
+    private function open(string $url, string ...$headers)
+    {
+        $context = stream_context_create(['http' => [
+            'header' => ['User-Agent: ' . self::USER_AGENT, ...$headers],
+        ]]);
+
+        $stream = @fopen($url, 'rb', false, $context);
+
+        if ($stream === false) {
+            throw OrchardException::updateFailed(error_get_last()['message'] ?? sprintf('could not open %s', $url));
+        }
+
+        return $stream;
+    }
+}
