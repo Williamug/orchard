@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Orchard\Tests\Unit;
 
+use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
 use Orchard\DTO\UpdateResult;
 use Orchard\Service\Reporter;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Output\OutputInterface;
 
 class ReporterTest extends TestCase
 {
@@ -52,6 +54,61 @@ class ReporterTest extends TestCase
         self::assertStringContainsString('Total time: 2m 5s', $text);
     }
 
+    public function testPackageChangesListDirectDependenciesOnly(): void
+    {
+        $text = $this->renderHuman($this->resultWithChanges());
+
+        self::assertStringContainsString('laravel/framework v12.1.0 → v12.3.0', $text);
+        self::assertStringContainsString('acme/new v1.0.0 (added)', $text);
+        self::assertStringContainsString('acme/old v2.0.0 (removed)', $text);
+        self::assertStringNotContainsString('symfony/console', $text);
+        self::assertStringContainsString('1 indirect package change(s), use -v', $text);
+    }
+
+    public function testVerbosePackageChangesListEverything(): void
+    {
+        $text = $this->renderHuman($this->resultWithChanges(), verbosity: OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertStringContainsString('symfony/console v7.0.0 → v7.1.0', $text);
+        self::assertStringNotContainsString('use -v', $text);
+    }
+
+    public function testSuccessWithoutPackageChangesSaysSo(): void
+    {
+        self::assertStringContainsString(
+            'no package changes',
+            $this->renderHuman(UpdateResult::success($this->project(), 1.0, '')),
+        );
+        self::assertStringNotContainsString(
+            'no package changes',
+            $this->renderHuman(UpdateResult::skipped($this->project(), 'DRY_RUN')),
+        );
+    }
+
+    public function testJsonUpdateIncludesPackageChanges(): void
+    {
+        $output = new BufferedOutput();
+        (new Reporter())->renderUpdateJson($output, [$this->resultWithChanges()], 1.0);
+
+        $changes = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR)['projects'][0]['changes'];
+
+        self::assertCount(4, $changes);
+        self::assertSame(
+            ['name' => 'laravel/framework', 'from' => 'v12.1.0', 'to' => 'v12.3.0', 'direct' => true],
+            $changes[0],
+        );
+    }
+
+    private function resultWithChanges(): UpdateResult
+    {
+        return UpdateResult::success($this->project(), 1.0, '', changes: [
+            new PackageChange('laravel/framework', 'v12.1.0', 'v12.3.0', true),
+            new PackageChange('acme/new', null, 'v1.0.0', true),
+            new PackageChange('acme/old', 'v2.0.0', null, true),
+            new PackageChange('symfony/console', 'v7.0.0', 'v7.1.0', false),
+        ]);
+    }
+
     public function testScanSeparatesGitStateFromPath(): void
     {
         $output = new BufferedOutput();
@@ -76,10 +133,15 @@ class ReporterTest extends TestCase
         self::assertNull($projects[1]['branch']);
     }
 
-    private function renderHuman(UpdateResult $result, float $totalTime = 1.5): string
-    {
-        $output = new BufferedOutput();
-        (new Reporter())->renderUpdateHuman($output, [$result], $totalTime);
+    private function renderHuman(
+        UpdateResult $result,
+        float $totalTime = 1.5,
+        int $verbosity = OutputInterface::VERBOSITY_NORMAL,
+    ): string {
+        $output = new BufferedOutput($verbosity);
+        $reporter = new Reporter();
+        $reporter->renderUpdateResult($output, $result);
+        $reporter->renderUpdateSummary($output, [$result], $totalTime);
 
         return $output->fetch();
     }

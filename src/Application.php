@@ -14,6 +14,7 @@ use Orchard\Service\ConfigLoader;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
 use Orchard\Service\LaravelDetector;
+use Orchard\Service\LockFileComparer;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\ProjectSelector;
@@ -35,7 +36,7 @@ class Application extends SymfonyApplication
         $gitGuard     = new GitGuard();
         $composer     = new ComposerRunner();
         $scanner      = new ProjectScanner(new LaravelDetector(), $gitGuard);
-        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, new GitBranchManager());
+        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, new GitBranchManager(), new LockFileComparer());
         $reporter     = new Reporter();
 
         $this->addCommands([

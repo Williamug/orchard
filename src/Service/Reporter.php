@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Service;
 
 use Orchard\DTO\OutdatedResult;
+use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
 use Orchard\DTO\StatusResult;
 use Orchard\DTO\UpdateResult;
@@ -44,34 +45,49 @@ class Reporter
     // Update reporting
     // -------------------------------------------------------------------------
 
+    public function renderUpdateResult(OutputInterface $output, UpdateResult $result): void
+    {
+        $icon = match ($result->status) {
+            UpdateStatus::SUCCESS => sprintf('<info>%s</info>', self::ICON_SUCCESS),
+            UpdateStatus::SKIPPED => sprintf('<comment>%s</comment>', self::ICON_SKIPPED),
+            UpdateStatus::FAILED  => sprintf('<error>%s</error>', self::ICON_FAILED),
+        };
+
+        $detail = $result->reason
+            ? sprintf(' (%s)', $result->reason)
+            : sprintf(' [%.1fs]', $result->duration);
+
+        $output->writeln(sprintf('  %s <options=bold>%s</> — %s%s', $icon, $result->project->name, $result->status->value, $detail));
+
+        if ($result->branch !== null) {
+            $output->writeln(sprintf('      <comment>on branch %s</comment>', $result->branch));
+        }
+
+        $this->renderPackageChanges($output, $result);
+        $this->renderErrorDetail($output, $result->errorDetail());
+    }
+
     /**
      * @param list<UpdateResult> $results
      */
-    public function renderUpdateHuman(OutputInterface $output, array $results, float $totalTime): void
+    public function renderUpdateSummary(OutputInterface $output, array $results, float $totalTime): void
     {
+        $counts = $this->countResults($results);
+
+        $minutes = intdiv((int) $totalTime, 60);
+        $seconds = (int) $totalTime % 60;
+        $timeStr = $minutes > 0
+            ? sprintf('%dm %ds', $minutes, $seconds)
+            : sprintf('%ds', $seconds);
+
         $output->writeln('');
-
-        foreach ($results as $result) {
-            $icon = match ($result->status) {
-                UpdateStatus::SUCCESS => sprintf('<info>%s</info>', self::ICON_SUCCESS),
-                UpdateStatus::SKIPPED => sprintf('<comment>%s</comment>', self::ICON_SKIPPED),
-                UpdateStatus::FAILED  => sprintf('<error>%s</error>', self::ICON_FAILED),
-            };
-
-            $detail = $result->reason
-                ? sprintf(' (%s)', $result->reason)
-                : sprintf(' [%.1fs]', $result->duration);
-
-            $output->writeln(sprintf('  %s <options=bold>%s</> — %s%s', $icon, $result->project->name, $result->status->value, $detail));
-
-            if ($result->branch !== null) {
-                $output->writeln(sprintf('      <comment>on branch %s</comment>', $result->branch));
-            }
-
-            $this->renderErrorDetail($output, $result->errorDetail());
-        }
-
-        $this->renderUpdateSummary($output, $results, $totalTime);
+        $output->writeln(sprintf('<options=bold>%s Orchard Summary</>', self::ICON_TREE));
+        $output->writeln(str_repeat('-', 19));
+        $output->writeln(sprintf('<info>%s %d updated</info>', self::ICON_SUCCESS, $counts['success']));
+        $output->writeln(sprintf('<comment>%s %d skipped</comment>', self::ICON_SKIPPED, $counts['skipped']));
+        $output->writeln(sprintf('<error>%s %d failed</error>', self::ICON_FAILED, $counts['failed']));
+        $output->writeln(sprintf('Total time: %s', $timeStr));
+        $output->writeln('');
     }
 
     /**
@@ -95,6 +111,12 @@ class Reporter
                 'reason'   => $r->reason,
                 'duration' => round($r->duration, 2),
                 'branch'   => $r->branch,
+                'changes'  => array_map(static fn (PackageChange $c) => [
+                    'name'   => $c->name,
+                    'from'   => $c->from,
+                    'to'     => $c->to,
+                    'direct' => $c->direct,
+                ], $r->changes),
                 'error'    => $r->errorDetail() !== '' ? $r->errorDetail() : null,
             ], $results),
         ];
@@ -279,6 +301,33 @@ class Reporter
     // Private helpers
     // -------------------------------------------------------------------------
 
+    private function renderPackageChanges(OutputInterface $output, UpdateResult $result): void
+    {
+        if ($result->changes === [] && $result->status === UpdateStatus::SUCCESS) {
+            $output->writeln('      <fg=gray>no package changes</>');
+            return;
+        }
+
+        $indirect = 0;
+
+        foreach ($result->changes as $change) {
+            if (!$change->direct && !$output->isVerbose()) {
+                $indirect++;
+                continue;
+            }
+
+            $output->writeln('      ' . match (null) {
+                $change->from => sprintf('%s <info>%s</info> (added)', $change->name, $change->to),
+                $change->to   => sprintf('%s <comment>%s</comment> (removed)', $change->name, $change->from),
+                default       => sprintf('%s %s → <info>%s</info>', $change->name, $change->from, $change->to),
+            });
+        }
+
+        if ($indirect > 0) {
+            $output->writeln(sprintf('      <fg=gray>%d indirect package change(s), use -v to list them</>', $indirect));
+        }
+    }
+
     private function renderErrorDetail(OutputInterface $output, string $error): void
     {
         if ($error === '') {
@@ -296,29 +345,6 @@ class Reporter
         foreach ($lines as $line) {
             $output->writeln('      ' . OutputFormatter::escape($line));
         }
-    }
-
-    /**
-     * @param list<UpdateResult> $results
-     */
-    private function renderUpdateSummary(OutputInterface $output, array $results, float $totalTime): void
-    {
-        $counts = $this->countResults($results);
-
-        $minutes = intdiv((int) $totalTime, 60);
-        $seconds = (int) $totalTime % 60;
-        $timeStr = $minutes > 0
-            ? sprintf('%dm %ds', $minutes, $seconds)
-            : sprintf('%ds', $seconds);
-
-        $output->writeln('');
-        $output->writeln(sprintf('<options=bold>%s Orchard Summary</>', self::ICON_TREE));
-        $output->writeln(str_repeat('-', 19));
-        $output->writeln(sprintf('<info>%s %d updated</info>', self::ICON_SUCCESS, $counts['success']));
-        $output->writeln(sprintf('<comment>%s %d skipped</comment>', self::ICON_SKIPPED, $counts['skipped']));
-        $output->writeln(sprintf('<error>%s %d failed</error>', self::ICON_FAILED, $counts['failed']));
-        $output->writeln(sprintf('Total time: %s', $timeStr));
-        $output->writeln('');
     }
 
     /**

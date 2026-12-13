@@ -12,6 +12,7 @@ use Orchard\Service\ProjectScanner;
 use Orchard\Service\ProjectSelector;
 use Orchard\Service\Reporter;
 use Orchard\Service\UpdateOrchestrator;
+use Orchard\Service\UpdateProgress;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
@@ -93,22 +94,27 @@ class UpdateCommand extends ProjectCommand
                     $autoBranch,
                 ));
             }
+
+            $output->writeln('');
         }
 
-        $start   = microtime(true);
-        $results = $this->orchestrator->run(
+        $progress = $json ? null : new UpdateProgress($output, $this->reporter);
+        $start    = microtime(true);
+        $results  = $this->orchestrator->run(
             $projects,
             dryRun: $dryRun,
             parallel: $parallel,
             autoBranchName: $autoBranch,
             timeout: $config->timeout,
+            listener: $progress,
         );
-        $elapsed = microtime(true) - $start;
+        $elapsed  = microtime(true) - $start;
+        $progress?->clear();
 
         if ($json) {
             $this->reporter->renderUpdateJson($output, $results, $elapsed);
         } else {
-            $this->reporter->renderUpdateHuman($output, $results, $elapsed);
+            $this->reporter->renderUpdateSummary($output, $results, $elapsed);
         }
 
         return $this->orchestrator->hasFailed($results) ? Command::FAILURE : Command::SUCCESS;
