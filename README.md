@@ -19,7 +19,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Interactive Wizard** — Select exactly which projects to update using a multi-select prompt.
 *   **Parallel Processing** — High-speed concurrent updates powered by Symfony Process, with smart CPU-aware throttling.
 *   **Self-Update** — Keep Orchard current with a single command (`orchard self-update`).
-*   **CI/CD Ready** — Every command supports a `--json` flag for easy integration with automation scripts and monitoring dashboards.
+*   **CI/CD Ready** — `scan`, `status`, `outdated` and `update` support a `--json` flag for easy integration with automation scripts and monitoring dashboards.
 
 ---
 
@@ -146,7 +146,7 @@ Set persistent defaults by creating a `~/.orchard.json` file. This is ideal for 
 
 ```json
 {
-  "base_path": "path/to/your/projects",
+  "base_path": "~/path/to/your/projects",
   "parallel": 4,
   "recursive": true,
   "exclude": ["abandoned-project", "experimental-v3"],
@@ -159,7 +159,11 @@ Set persistent defaults by creating a `~/.orchard.json` file. This is ideal for 
 **Resolution Priority:**
 1.  Explicit CLI Flags (e.g., `--parallel=10`)
 2.  `~/.orchard.json` values
-3.  Internal Defaults (1 process, current directory)
+3.  Internal Defaults (2 parallel processes, current directory)
+
+`exclude` and `base_path` apply to every command that scans for projects. `base_path` must be absolute or start with `~/`.
+
+Orchard stops with exit code `2` if the file is not valid JSON, contains an unknown setting or a wrong value, or if `base_path` does not exist. With `--json`, the message is returned as `{"error": "…"}`.
 
 ---
 

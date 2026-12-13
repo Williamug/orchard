@@ -13,19 +13,17 @@ class ComposerRunner
         'composer', 'update', '--with-all-dependencies', '--no-interaction', '--no-ansi', '--no-progress',
     ];
 
-    public function __construct(
-        private readonly int $timeout = 0,
-    ) {}
-
     /**
      * Build the update process without starting it, so the caller controls scheduling.
+     *
+     * @param int $timeout Seconds, or 0 for no limit
      */
-    public function createUpdateProcess(string $path): Process
+    public function createUpdateProcess(string $path, int $timeout = 0): Process
     {
         return new Process(
             command: self::UPDATE_COMMAND,
             cwd: $path,
-            timeout: $this->timeout > 0 ? $this->timeout : null,
+            timeout: $timeout > 0 ? $timeout : null,
         );
     }
 

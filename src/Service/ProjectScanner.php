@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Orchard\Service;
 
 use Orchard\DTO\Project;
+use Orchard\Exception\OrchardException;
+use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
+use Symfony\Component\Finder\SplFileInfo;
 
 class ProjectScanner
 {
@@ -38,7 +41,7 @@ class ProjectScanner
             ->ignoreVCS(true)
             ->in($basePath);
 
-        foreach ($finder as $file) {
+        foreach ($this->iterate($finder) as $file) {
             $projectPath = $file->getPath();
             $projectName = basename($projectPath);
 
@@ -66,5 +69,17 @@ class ProjectScanner
         }
 
         return $projects;
+    }
+
+    /**
+     * @return iterable<SplFileInfo>
+     */
+    private function iterate(Finder $finder): iterable
+    {
+        try {
+            yield from $finder;
+        } catch (AccessDeniedException $e) {
+            throw OrchardException::scanFailed($e->getMessage());
+        }
     }
 }
