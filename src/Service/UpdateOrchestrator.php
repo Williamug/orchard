@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Service;
 
 use Orchard\DTO\Project;
+use Orchard\DTO\RunningUpdate;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 use Orchard\Exception\OrchardException;
@@ -20,11 +21,13 @@ class UpdateOrchestrator
     private const FAIL_REASON_BRANCH        = 'BRANCH_FAILED';
 
     private const POLL_INTERVAL_MICROSECONDS = 20_000;
+    private const PROGRESS_INTERVAL_SECONDS  = 0.1;
 
     public function __construct(
         private readonly GitGuard $gitGuard,
         private readonly ComposerRunner $composerRunner,
         private readonly GitBranchManager $branchManager,
+        private readonly LockFileComparer $lockFiles,
     ) {}
 
     /**
@@ -42,6 +45,7 @@ class UpdateOrchestrator
         int $parallel = 1,
         ?string $autoBranchName = null,
         int $timeout = 0,
+        ?UpdateListener $listener = null,
     ): array {
         $parallel = max(1, min($parallel, $this->getMaxParallel()));
 
@@ -49,6 +53,7 @@ class UpdateOrchestrator
         $running   = [];
         $results   = [];
         $repoBlock = [];
+        $reported  = 0.0;
 
         while ($queue !== [] || $running !== []) {
             while ($queue !== [] && count($running) < $parallel) {
@@ -56,22 +61,35 @@ class UpdateOrchestrator
                 $project = $queue[$index];
                 unset($queue[$index]);
 
+                $before  = $this->lockFiles->snapshot($project->path);
                 $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $repoBlock);
 
                 if ($started instanceof UpdateResult) {
                     $results[$index] = $started;
+                    $listener?->finished($started);
                 } else {
-                    $running[$index] = ['project' => $project, 'process' => $started, 'start' => microtime(true)];
+                    $running[$index] = [
+                        'project' => $project,
+                        'process' => $started,
+                        'start'   => microtime(true),
+                        'before'  => $before,
+                    ];
                 }
             }
 
             foreach ($running as $index => $job) {
-                $result = $this->poll($job['project'], $job['process'], $job['start'], $autoBranchName);
+                $result = $this->poll($job['project'], $job['process'], $job['start'], $autoBranchName, $job['before']);
 
                 if ($result !== null) {
                     $results[$index] = $result;
                     unset($running[$index]);
+                    $listener?->finished($result);
                 }
+            }
+
+            if ($listener !== null && microtime(true) - $reported >= self::PROGRESS_INTERVAL_SECONDS) {
+                $listener->progress($this->describeRunning($running), count($results), count($projects));
+                $reported = microtime(true);
             }
 
             if ($running !== []) {
@@ -205,9 +223,25 @@ class UpdateOrchestrator
     }
 
     /**
-     * Return the result of a running update, or null if it has not finished.
+     * @param array<int, array{project: Project, process: Process, start: float, before: array<string, string>}> $running
+     * @return list<RunningUpdate>
      */
-    private function poll(Project $project, Process $process, float $start, ?string $branch): ?UpdateResult
+    private function describeRunning(array $running): array
+    {
+        return array_values(array_map(static function (array $job): RunningUpdate {
+            // Composer reports what it is doing on stderr
+            $lines = explode("\n", trim($job['process']->getErrorOutput()));
+
+            return new RunningUpdate($job['project'], microtime(true) - $job['start'], trim(end($lines)));
+        }, $running));
+    }
+
+    /**
+     * Return the result of a running update, or null if it has not finished.
+     *
+     * @param array<string, string> $before Package versions before the update
+     */
+    private function poll(Project $project, Process $process, float $start, ?string $branch, array $before): ?UpdateResult
     {
         try {
             $process->checkTimeout();
@@ -223,13 +257,15 @@ class UpdateOrchestrator
                 $process->getOutput(),
                 $process->getErrorOutput(),
                 $branch,
+                $this->lockFiles->changesSince($before, $project->path),
             );
         }
 
         $duration = microtime(true) - $start;
+        $changes  = $this->lockFiles->changesSince($before, $project->path);
 
         if ($process->isSuccessful()) {
-            return UpdateResult::success($project, $duration, $process->getOutput(), $branch);
+            return UpdateResult::success($project, $duration, $process->getOutput(), $branch, $changes);
         }
 
         return UpdateResult::failed(
@@ -239,6 +275,7 @@ class UpdateOrchestrator
             $process->getOutput(),
             $process->getErrorOutput(),
             $branch,
+            $changes,
         );
     }
 }

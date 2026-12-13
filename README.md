@@ -17,6 +17,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Git Guard** — Built-in safety enforcement. Orchard **refuses** to update any project with uncommitted git changes, ensuring you never lose local work.
 *   **Auto-Branching** — Automatically create dated Git branches (e.g., `chore/orchard-update-2026-02-19`) before running updates, following best-practice deployment workflows.
 *   **Interactive Wizard** — Select exactly which projects to update using a multi-select prompt.
+*   **Change Summary** — See which packages changed in each project, such as `laravel/framework v12.1.0 → v12.3.0`.
 *   **Parallel Processing** — High-speed concurrent updates powered by Symfony Process, with smart CPU-aware throttling.
 *   **Self-Update** — Keep Orchard current with a single command (`orchard self-update`).
 *   **CI/CD Ready** — `scan`, `status`, `outdated` and `update` support a `--json` flag for easy integration with automation scripts and monitoring dashboards.
@@ -119,6 +120,8 @@ An update changes `composer.lock`, so Orchard skips that project as `DIRTY_GIT` 
 
 > **Note:** `composer update` runs the scripts and plugins of each project, with your permissions. Only update projects you trust.
 
+While updates run, Orchard shows what each project is doing. Results appear as soon as a project finishes, with the version changes of the packages it requires directly. Add `-v` to list indirect packages too.
+
 A dry run never modifies your projects: it runs no `composer update` and creates no branches.
 
 In interactive mode, answer with project names or numbers separated by commas. If several projects share a name, use their numbers.
@@ -162,7 +165,9 @@ On Windows, v1.1.0 cannot replace itself. Download the new version manually once
 | `scan` | List of `name`, `path`, `laravel_version`, `php_constraint`, `git_status` |
 | `status` | The same, plus `composer` (the Composer version) |
 | `outdated` | List of `project`, `path`, `failed`, `error`, `packages` (as returned by `composer outdated`) |
-| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `error`) |
+| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `changes`, `error`) |
+
+Each entry in `changes` has `name`, `from`, `to` and `direct`. `from` is `null` for added packages, and `to` is `null` for removed ones.
 
 `git_status` is `clean`, `dirty` or `NOT_GIT_REPO`. An update's `status` is `success`, `skipped` or `failed`. Times are in seconds.
 

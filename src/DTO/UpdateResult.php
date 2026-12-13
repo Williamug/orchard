@@ -15,6 +15,8 @@ final readonly class UpdateResult
         public string $errorOutput,
         /** Update branch the project was left on, if auto-branching was used */
         public ?string $branch = null,
+        /** @var list<PackageChange> */
+        public array $changes = [],
     ) {}
 
     /**
@@ -41,8 +43,16 @@ final readonly class UpdateResult
         );
     }
 
-    public static function success(Project $project, float $duration, string $output, ?string $branch = null): self
-    {
+    /**
+     * @param list<PackageChange> $changes
+     */
+    public static function success(
+        Project $project,
+        float $duration,
+        string $output,
+        ?string $branch = null,
+        array $changes = [],
+    ): self {
         return new self(
             project: $project,
             status: UpdateStatus::SUCCESS,
@@ -51,9 +61,13 @@ final readonly class UpdateResult
             output: $output,
             errorOutput: '',
             branch: $branch,
+            changes: $changes,
         );
     }
 
+    /**
+     * @param list<PackageChange> $changes
+     */
     public static function failed(
         Project $project,
         string $reason,
@@ -61,6 +75,7 @@ final readonly class UpdateResult
         string $output = '',
         string $errorOutput = '',
         ?string $branch = null,
+        array $changes = [],
     ): self {
         return new self(
             project: $project,
@@ -70,6 +85,7 @@ final readonly class UpdateResult
             output: $output,
             errorOutput: $errorOutput,
             branch: $branch,
+            changes: $changes,
         );
     }
 

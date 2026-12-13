@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Orchard\Tests\Integration;
 
+use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 use Orchard\Service\ComposerRunner;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
+use Orchard\Service\LockFileComparer;
+use Orchard\Service\UpdateListener;
 use Orchard\Service\UpdateOrchestrator;
 use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -48,7 +51,12 @@ class UpdateOrchestratorTest extends TestCase
             return new Process([PHP_BINARY, '-r', $this->scripts[$name] ?? ''], $path, timeout: $timeout ?: null);
         });
 
-        $this->orchestrator = new UpdateOrchestrator(new GitGuard(), $composer, new GitBranchManager());
+        $this->orchestrator = new UpdateOrchestrator(
+            new GitGuard(),
+            $composer,
+            new GitBranchManager(),
+            new LockFileComparer(),
+        );
     }
 
     protected function tearDown(): void
@@ -152,6 +160,51 @@ class UpdateOrchestratorTest extends TestCase
         self::assertSame(['app-a', 'app-b', 'app-c'], array_map(static fn ($r) => $r->project->name, $results));
         self::assertFalse($this->orchestrator->hasFailed($results));
         self::assertLessThan($results[0]->duration, $results[1]->duration);
+    }
+
+    #[TestWith([0, UpdateStatus::SUCCESS])]
+    #[TestWith([1, UpdateStatus::FAILED])]
+    public function testPackageChangesAreReportedEvenOnFailure(int $exitCode, UpdateStatus $status): void
+    {
+        // Composer can fail after writing the lock file, for example in a script
+        $lock = '{"packages": [{"name": "acme/a", "version": "v2"}]}';
+        $this->scripts['app'] = sprintf('file_put_contents("composer.lock", %s); exit(%d);', var_export($lock, true), $exitCode);
+
+        $result = $this->orchestrator->run([$this->createProject('app')])[0];
+
+        self::assertSame($status, $result->status);
+        self::assertEquals([new PackageChange('acme/a', null, 'v2', false)], $result->changes);
+    }
+
+    public function testListenerFollowsTheRun(): void
+    {
+        $listener = new class implements UpdateListener {
+            public array $finished = [];
+            public array $activities = [];
+
+            public function progress(array $running, int $finished, int $total): void
+            {
+                foreach ($running as $update) {
+                    $this->activities[] = [$update->project->name, $update->activity, $total];
+                }
+            }
+
+            public function finished(UpdateResult $result): void
+            {
+                $this->finished[] = $result->project->name;
+            }
+        };
+        $this->scripts['slow'] = 'fwrite(STDERR, "Loading\nUpdating dependencies\n"); usleep(900000);';
+
+        $results = $this->orchestrator->run(
+            [$this->createProject('slow'), $this->createProject('fast')],
+            parallel: 2,
+            listener: $listener,
+        );
+
+        self::assertSame(['fast', 'slow'], $listener->finished);
+        self::assertSame(['slow', 'fast'], array_map(static fn ($r) => $r->project->name, $results));
+        self::assertContains(['slow', 'Updating dependencies', 2], $listener->activities);
     }
 
     public function testGitStateIsCheckedAgainAfterTheScan(): void
