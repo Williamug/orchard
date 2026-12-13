@@ -33,3 +33,26 @@ jobs:
 
       - name: Execute tests
         run: vendor/bin/phpunit --testdox
+
+  phar:
+    runs-on: ubuntu-latest
+    name: PHAR build
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction
+
+      - name: Build PHAR
+        run: composer build
+
+      - name: Run PHAR
+        run: php dist/orchard.phar scan --json

@@ -17,6 +17,7 @@ use Orchard\Service\LaravelDetector;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
+use Orchard\Service\SelfUpdater;
 use Orchard\Service\UpdateOrchestrator;
 use Symfony\Component\Console\Application as SymfonyApplication;
 
@@ -41,7 +42,7 @@ class Application extends SymfonyApplication
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
             new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator),
             new OutdatedCommand($configLoader, $scanner, $reporter, new OutdatedRunner()),
-            new SelfUpdateCommand(),
+            new SelfUpdateCommand(new SelfUpdater()),
         ]);
     }
 

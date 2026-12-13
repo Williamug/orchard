@@ -138,6 +138,8 @@ If you are running the PHAR version, you can update Orchard itself to the latest
 orchard self-update
 ```
 
+The download is only installed if it matches the SHA-256 checksum published by GitHub. If Orchard is installed in a system directory such as `/usr/local/bin`, run the command with `sudo`.
+
 ---
 
 ## Configuration
@@ -195,6 +197,12 @@ We maintain a 100% pass rate on our test suite. To contribute:
 composer install
 ./vendor/bin/phpunit --testdox
 ```
+
+### Releasing
+1. Set `VERSION` in `src/Application.php` and merge it into `main`.
+2. Tag that commit with the same version and push the tag, for example `git tag v1.2.0 && git push origin v1.2.0`.
+
+GitHub Actions then runs the tests, builds the PHAR and publishes the release. It stops if the PHAR's version does not match the tag. Create only the tag, not the release itself.
 
 ---
 

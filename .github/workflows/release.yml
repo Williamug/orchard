@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build PHAR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction
+
+      - name: Execute tests
+        run: vendor/bin/phpunit
+
+      - name: Build PHAR
+        run: composer build
+
+      # A mismatch makes self-update offer the same release forever
+      - name: Check that the PHAR version matches the tag
+        run: |
+          version="$(php dist/orchard.phar --version --no-ansi | awk '{ print $NF }')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::PHAR reports version $version but the tag is $GITHUB_REF_NAME. Update VERSION in src/Application.php."
+            exit 1
+          fi
+
+      - name: Keep PHAR for the release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: phar
+          path: dist/orchard.phar
+          if-no-files-found: error
+
+  # Separate job, so that only these steps can write to the repository
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download PHAR
+        uses: actions/download-artifact@v4
+        with:
+          name: phar
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          options=(--verify-tag --generate-notes)
+          # v1.2.0-beta.1 and similar are not offered by self-update
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" orchard.phar "${options[@]}"
