@@ -6,34 +6,15 @@ namespace Orchard\Tests\Unit;
 
 use Orchard\DTO\OutdatedResult;
 use Orchard\Service\OutdatedRunner;
+use Orchard\Tests\FakesComposer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Puts a shell script named "composer" first in the PATH.
- */
 #[RequiresOperatingSystem('Linux|Darwin')]
 class OutdatedRunnerTest extends TestCase
 {
-    private string $tmpDir;
-    private string $path;
-
-    protected function setUp(): void
-    {
-        $this->tmpDir = sys_get_temp_dir() . '/orchard_outdated_' . uniqid();
-        mkdir($this->tmpDir);
-
-        $this->path = (string) getenv('PATH');
-        putenv('PATH=' . $this->tmpDir . PATH_SEPARATOR . $this->path);
-    }
-
-    protected function tearDown(): void
-    {
-        putenv('PATH=' . $this->path);
-        @unlink($this->tmpDir . '/composer');
-        rmdir($this->tmpDir);
-    }
+    use FakesComposer;
 
     public function testReturnsOutdatedPackages(): void
     {
@@ -73,8 +54,7 @@ class OutdatedRunnerTest extends TestCase
 
     private function check(string $script, int $timeout = 0): OutdatedResult
     {
-        file_put_contents($this->tmpDir . '/composer', "#!/bin/sh\n" . $script . "\n");
-        chmod($this->tmpDir . '/composer', 0755);
+        $this->fakeComposer($script);
 
         return (new OutdatedRunner())->check('app', $this->tmpDir, $timeout);
     }

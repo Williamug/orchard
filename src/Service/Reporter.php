@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Orchard\Service;
 
+use Orchard\DTO\AuditResult;
 use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
+use Orchard\DTO\SecurityFinding;
 use Orchard\DTO\StatusResult;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
@@ -23,6 +25,7 @@ class Reporter
     private const ICON_TREE    = '🍃';
 
     private const MAX_ERROR_LINES = 20;
+    private const MAX_FINDINGS    = 5;
 
     // -------------------------------------------------------------------------
     // Error reporting
@@ -298,8 +301,129 @@ class Reporter
     }
 
     // -------------------------------------------------------------------------
+    // Audit reporting
+    // -------------------------------------------------------------------------
+
+    public function renderAuditResult(OutputInterface $output, AuditResult $result): void
+    {
+        $name = sprintf('<options=bold>%s</>', $result->project->name);
+
+        if ($result->error !== null) {
+            $output->writeln(sprintf('  <comment>%s</comment> %s — could not be checked', self::ICON_SKIPPED, $name));
+            $this->renderErrorDetail($output, $result->error);
+        } elseif ($result->findings !== []) {
+            $output->writeln(sprintf('  <error>%s</error> %s — %d known problem(s)', self::ICON_FAILED, $name, count($result->findings)));
+            $this->renderFindings($output, $result->findings);
+        } else {
+            $output->writeln(sprintf('  <info>%s</info> %s — no known vulnerabilities', self::ICON_SUCCESS, $name));
+        }
+
+        foreach ($result->abandoned as $package => $replacement) {
+            $output->writeln(sprintf(
+                '      <comment>%s is abandoned%s</comment>',
+                $package,
+                $replacement !== null ? sprintf(', use %s instead', $replacement) : '',
+            ));
+        }
+    }
+
+    /**
+     * @param list<AuditResult> $results
+     */
+    public function renderAuditSummary(OutputInterface $output, array $results): void
+    {
+        $passed     = count(array_filter($results, static fn (AuditResult $r) => $r->passed()));
+        $vulnerable = count(array_filter($results, static fn (AuditResult $r) => $r->findings !== []));
+
+        $output->writeln('');
+        $output->writeln(sprintf('<options=bold>%s Orchard Summary</>', self::ICON_TREE));
+        $output->writeln(str_repeat('-', 19));
+        $output->writeln(sprintf('<info>%s %d without known vulnerabilities</info>', self::ICON_SUCCESS, $passed));
+        $output->writeln(sprintf('<error>%s %d vulnerable</error>', self::ICON_FAILED, $vulnerable));
+        $output->writeln(sprintf('<comment>%s %d could not be checked</comment>', self::ICON_SKIPPED, count($results) - $passed - $vulnerable));
+        $output->writeln('');
+    }
+
+    /**
+     * @param list<AuditResult> $results
+     */
+    public function renderAuditJson(OutputInterface $output, array $results): void
+    {
+        $payload = array_map(static fn (AuditResult $r) => [
+            'project'         => $r->project->name,
+            'path'            => $r->project->path,
+            'failed'          => $r->error !== null,
+            'error'           => $r->error,
+            'vulnerabilities' => array_map(static fn (SecurityFinding $f) => [
+                'package'           => $f->package,
+                'version'           => $f->version,
+                'severity'          => $f->severity,
+                'title'             => $f->title,
+                'id'                => $f->id,
+                'affected_versions' => $f->affectedVersions,
+                'link'              => $f->link,
+            ], $r->findings),
+            'abandoned'       => array_map(
+                static fn (string $package, ?string $replacement) => ['package' => $package, 'replacement' => $replacement],
+                array_keys($r->abandoned),
+                $r->abandoned,
+            ),
+        ], $results);
+
+        $output->writeln(json_encode(
+            $payload,
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+        ));
+    }
+
+    // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
+
+    /**
+     * @param list<SecurityFinding> $findings Most severe first
+     */
+    private function renderFindings(OutputInterface $output, array $findings): void
+    {
+        $visible  = $output->isVerbose() ? $findings : array_slice($findings, 0, self::MAX_FINDINGS);
+        $packages = [];
+
+        foreach ($visible as $finding) {
+            $packages[$finding->package][] = $finding;
+        }
+
+        foreach ($packages as $package => $group) {
+            $output->writeln(sprintf('      %s %s', $package, $group[0]->version ?? ''));
+
+            foreach ($group as $finding) {
+                $style = in_array($finding->severity, ['medium', 'low', 'unknown'], true) ? 'comment' : 'error';
+
+                $output->writeln(sprintf(
+                    '        <%1$s>%2$s</%1$s>%3$s %4$s%5$s',
+                    $style,
+                    $finding->severity,
+                    str_repeat(' ', max(0, 8 - strlen($finding->severity))),
+                    OutputFormatter::escape($finding->title),
+                    $finding->id !== null ? sprintf(' <fg=gray>(%s)</>', $finding->id) : '',
+                ));
+
+                if ($output->isVerbose()) {
+                    $output->writeln(sprintf(
+                        '                 <fg=gray>affects %s  %s</>',
+                        OutputFormatter::escape($finding->affectedVersions ?? 'unknown versions'),
+                        $finding->link ?? '',
+                    ));
+                }
+            }
+        }
+
+        if (count($findings) > count($visible)) {
+            $output->writeln(sprintf(
+                '      <fg=gray>%d more, equally or less severe, use -v to list them</>',
+                count($findings) - count($visible),
+            ));
+        }
+    }
 
     private function renderPackageChanges(OutputInterface $output, UpdateResult $result): void
     {
