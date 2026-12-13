@@ -31,7 +31,7 @@ class SelfUpdater
      */
     public function install(Release $release, string $target): void
     {
-        // Same directory as the target, so that the final rename is atomic
+        // Same directory as the target, so that renaming it is atomic
         $temporary = $target . '.tmp';
 
         if (!is_writable(dirname($target))) {
@@ -51,7 +51,7 @@ class SelfUpdater
                 throw OrchardException::updateFailed('the download does not match its published checksum');
             }
 
-            if (!@chmod($temporary, fileperms($target)) || !@rename($temporary, $target)) {
+            if (!$this->replace($target, $temporary)) {
                 throw OrchardException::updateFailed(sprintf('could not replace %s', $target));
             }
         } finally {
@@ -59,6 +59,17 @@ class SelfUpdater
                 unlink($temporary);
             }
         }
+    }
+
+    private function replace(string $target, string $replacement): bool
+    {
+        // Windows does not allow renaming over a running PHAR, only overwriting it
+        if (PHP_OS_FAMILY === 'Windows') {
+            return @copy($replacement, $target)
+                && hash_file('sha256', $target) === hash_file('sha256', $replacement);
+        }
+
+        return @chmod($replacement, fileperms($target)) && @rename($replacement, $target);
     }
 
     /**

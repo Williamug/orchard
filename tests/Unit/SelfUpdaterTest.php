@@ -39,7 +39,11 @@ class SelfUpdaterTest extends TestCase
         (new SelfUpdater())->install($this->release(hash('sha256', 'new version')), $this->target);
 
         self::assertStringEqualsFile($this->target, 'new version');
-        self::assertTrue(is_executable($this->target));
+
+        if (PHP_OS_FAMILY !== 'Windows') {
+            self::assertTrue(is_executable($this->target));
+        }
+
         self::assertFileDoesNotExist($this->target . '.tmp');
     }
 

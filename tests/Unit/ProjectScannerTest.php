@@ -125,7 +125,6 @@ class ProjectScannerTest extends TestCase
         symlink($this->tmpDir . '/release-42', $this->tmpDir . '/current');
 
         $projects = $this->scanner->scan($this->tmpDir . '/current');
-        unlink($this->tmpDir . '/current');
 
         self::assertSame(['current'], array_column($projects, 'name'));
     }

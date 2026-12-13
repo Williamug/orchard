@@ -7,11 +7,13 @@ namespace Orchard\Tests\Unit;
 use Orchard\DTO\OutdatedResult;
 use Orchard\Service\OutdatedRunner;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Puts a shell script named "composer" first in the PATH.
  */
+#[RequiresOperatingSystem('Linux|Darwin')]
 class OutdatedRunnerTest extends TestCase
 {
     private string $tmpDir;
@@ -19,10 +21,6 @@ class OutdatedRunnerTest extends TestCase
 
     protected function setUp(): void
     {
-        if (PHP_OS_FAMILY === 'Windows') {
-            self::markTestSkipped('Needs a POSIX shell.');
-        }
-
         $this->tmpDir = sys_get_temp_dir() . '/orchard_outdated_' . uniqid();
         mkdir($this->tmpDir);
 

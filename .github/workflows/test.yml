@@ -35,14 +35,8 @@ jobs:
         run: vendor/bin/phpunit --testdox
 
   phar:
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-latest, windows-latest ]
-
-    name: PHAR build (${{ matrix.os }})
+    runs-on: ubuntu-latest
+    name: PHAR build
 
     steps:
       - name: Checkout code
@@ -62,3 +56,31 @@ jobs:
 
       - name: Run PHAR
         run: php dist/orchard.phar scan --json
+
+      - name: Keep PHAR for the Windows job
+        uses: actions/upload-artifact@v4
+        with:
+          name: phar
+          path: dist/orchard.phar
+          if-no-files-found: error
+
+  # Releases are built on Linux, so check that the same file runs on Windows
+  phar-windows:
+    needs: phar
+    runs-on: windows-latest
+    name: PHAR on Windows
+
+    steps:
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - name: Download PHAR
+        uses: actions/download-artifact@v4
+        with:
+          name: phar
+
+      - name: Run PHAR
+        run: php orchard.phar scan --json
