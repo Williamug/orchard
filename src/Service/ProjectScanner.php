@@ -9,6 +9,12 @@ use Symfony\Component\Finder\Finder;
 
 class ProjectScanner
 {
+    /**
+     * Installed dependencies can themselves require laravel/framework, and must
+     * never be treated as projects.
+     */
+    private const IGNORED_DIRECTORIES = ['vendor', 'node_modules'];
+
     public function __construct(
         private readonly LaravelDetector $detector,
         private readonly GitGuard $gitGuard,
@@ -27,8 +33,9 @@ class ProjectScanner
             ->files()
             ->name('composer.json')
             ->depth($depth)
+            ->exclude(self::IGNORED_DIRECTORIES)
             ->ignoreDotFiles(false)
-            ->ignoreVCS(false)
+            ->ignoreVCS(true)
             ->in($basePath);
 
         foreach ($finder as $file) {

@@ -103,6 +103,11 @@ class UpdateOrchestrator
                     continue;
                 }
 
+                if ($dryRun) {
+                    $results[] = $this->simulate($project, $autoBranchName);
+                    continue;
+                }
+
                 // Auto-branch before update
                 $branchCreated = null;
                 if ($autoBranchName !== null && $this->branchManager !== null) {
@@ -112,11 +117,6 @@ class UpdateOrchestrator
                         continue;
                     }
                     $branchCreated = $autoBranchName;
-                }
-
-                if ($dryRun) {
-                    $results[] = UpdateResult::dryRun($project);
-                    continue;
                 }
 
                 // Start process asynchronously
@@ -172,6 +172,10 @@ class UpdateOrchestrator
             return UpdateResult::skipped($project, self::SKIP_REASON_DIRTY);
         }
 
+        if ($dryRun) {
+            return $this->simulate($project, $autoBranchName);
+        }
+
         // Auto-branch before update
         $branchCreated = null;
         if ($autoBranchName !== null && $this->branchManager !== null) {
@@ -182,10 +186,6 @@ class UpdateOrchestrator
             $branchCreated = $autoBranchName;
         }
 
-        if ($dryRun) {
-            return UpdateResult::dryRun($project);
-        }
-
         $result = $this->composerRunner->update($project->path);
 
         if ($result['exitCode'] === 0) {
@@ -193,6 +193,22 @@ class UpdateOrchestrator
         }
 
         return UpdateResult::failed($project, $result['duration'], $result['output'], $result['errorOutput']);
+    }
+
+    /**
+     * Predict the outcome for an eligible project without modifying it.
+     */
+    private function simulate(Project $project, ?string $autoBranchName): UpdateResult
+    {
+        if (
+            $autoBranchName !== null
+            && $this->branchManager !== null
+            && $this->branchManager->branchExists($project->path, $autoBranchName)
+        ) {
+            return UpdateResult::skipped($project, self::SKIP_REASON_BRANCH_EXISTS);
+        }
+
+        return UpdateResult::dryRun($project);
     }
 
     /**

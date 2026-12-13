@@ -80,6 +80,28 @@ class ProjectScannerTest extends TestCase
         self::assertCount(3, $projects);
     }
 
+    public function testRecursiveScanIgnoresInstalledDependencies(): void
+    {
+        $this->createLaravelProject('my-app');
+        $this->createLaravelProject('my-app/vendor/livewire/livewire');
+        $this->createLaravelProject('my-app/node_modules/some-package');
+
+        $projects = $this->scanner->scan($this->tmpDir, true);
+
+        self::assertSame(['my-app'], array_column($projects, 'name'));
+    }
+
+    public function testRecursiveScanFindsNestedProjects(): void
+    {
+        $this->createLaravelProject('clients/acme/api');
+        $this->createLaravelProject('clients/acme/api/apps/admin');
+
+        $names = array_column($this->scanner->scan($this->tmpDir, true), 'name');
+        sort($names);
+
+        self::assertSame(['admin', 'api'], $names);
+    }
+
     // -------------------------------------------------------------------------
 
     private function createLaravelProject(string $name): void

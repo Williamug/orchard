@@ -10,6 +10,7 @@ use Orchard\Service\ComposerRunner;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
 use Orchard\Service\UpdateOrchestrator;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 class UpdateOrchestratorTest extends TestCase
@@ -172,6 +173,43 @@ class UpdateOrchestratorTest extends TestCase
 
         self::assertCount(1, $results);
         self::assertSame(UpdateStatus::SKIPPED, $results[0]->status);
+        self::assertSame('BRANCH_EXISTS', $results[0]->reason);
+    }
+
+    #[TestWith([1])]
+    #[TestWith([2])]
+    public function testDryRunDoesNotCreateBranch(int $parallel): void
+    {
+        $this->branchManager->method('branchExists')->willReturn(false);
+        $this->branchManager->expects(self::never())->method('createBranch');
+        $this->composerRunner->expects(self::never())->method('update');
+
+        $results = $this->orchestrator->run(
+            [$this->makeProject()],
+            dryRun: true,
+            parallel: $parallel,
+            autoBranchName: 'chore/orchard-update-2026-02-19',
+        );
+
+        self::assertCount(1, $results);
+        self::assertSame('DRY_RUN', $results[0]->reason);
+    }
+
+    #[TestWith([1])]
+    #[TestWith([2])]
+    public function testDryRunReportsExistingBranch(int $parallel): void
+    {
+        $this->branchManager->method('branchExists')->willReturn(true);
+        $this->branchManager->expects(self::never())->method('createBranch');
+
+        $results = $this->orchestrator->run(
+            [$this->makeProject()],
+            dryRun: true,
+            parallel: $parallel,
+            autoBranchName: 'chore/orchard-update-2026-02-19',
+        );
+
+        self::assertCount(1, $results);
         self::assertSame('BRANCH_EXISTS', $results[0]->reason);
     }
 
