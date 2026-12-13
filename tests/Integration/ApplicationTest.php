@@ -118,7 +118,7 @@ class ApplicationTest extends TestCase
 
     public static function projectCommands(): array
     {
-        return [['scan'], ['status'], ['outdated'], ['update']];
+        return [['scan'], ['status'], ['outdated'], ['audit'], ['update']];
     }
 
     public function testBrokenConfigStopsCommandsButNotHelpOrVersion(): void
@@ -133,6 +133,15 @@ class ApplicationTest extends TestCase
         // Refuses because the tests are not a PHAR, not because of the config
         $this->tester->run(['command' => 'self-update']);
         self::assertStringContainsString('not running as a PHAR', $this->tester->getDisplay());
+    }
+
+    public function testAuditFailsWhenProjectsCannotBeChecked(): void
+    {
+        // The projects have no lock file
+        $result = $this->runJson('audit', ['--path' => $this->fleet], expectedExitCode: 1);
+
+        self::assertSame([true, true], array_column($result, 'failed'));
+        self::assertSame([], $result[0]['vulnerabilities']);
     }
 
     public function testUpdateDryRun(): void

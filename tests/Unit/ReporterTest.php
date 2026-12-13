@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Orchard\Tests\Unit;
 
+use Orchard\DTO\AuditResult;
 use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
+use Orchard\DTO\SecurityFinding;
 use Orchard\DTO\UpdateResult;
 use Orchard\Service\Reporter;
 use PHPUnit\Framework\TestCase;
@@ -107,6 +109,50 @@ class ReporterTest extends TestCase
             new PackageChange('acme/old', 'v2.0.0', null, true),
             new PackageChange('symfony/console', 'v7.0.0', 'v7.1.0', false),
         ]);
+    }
+
+    public function testAuditResults(): void
+    {
+        $vulnerable = new AuditResult($this->project(), [
+            new SecurityFinding('acme/a', 'v1.0', 'high', 'Flaw in <b>', 'CVE-2026-1', '<2.0', 'https://example.com/1'),
+        ], ['acme/old' => 'acme/new', 'acme/gone' => null]);
+
+        $text = $this->renderAudit($vulnerable);
+        self::assertStringContainsString('app — 1 known problem(s)', $text);
+        self::assertStringContainsString('acme/a v1.0', $text);
+        self::assertStringContainsString('high     Flaw in <b> (CVE-2026-1)', $text);
+        self::assertStringContainsString('acme/old is abandoned, use acme/new instead', $text);
+        self::assertStringContainsString('acme/gone is abandoned' . PHP_EOL, $text);
+        self::assertStringNotContainsString('https://example.com/1', $text);
+
+        $verbose = $this->renderAudit($vulnerable, OutputInterface::VERBOSITY_VERBOSE);
+        self::assertStringContainsString('affects <2.0  https://example.com/1', $verbose);
+
+        self::assertStringContainsString('no known vulnerabilities', $this->renderAudit(new AuditResult($this->project())));
+        self::assertStringContainsString('could not be checked', $this->renderAudit(new AuditResult($this->project(), error: 'Offline')));
+    }
+
+    public function testAuditShowsMostSevereFindingsUnlessVerbose(): void
+    {
+        $findings = array_map(
+            static fn (int $n) => new SecurityFinding('acme/a', 'v1.0', 'low', "Flaw $n.", null, null, null),
+            range(1, 7),
+        );
+        $result = new AuditResult($this->project(), $findings);
+
+        $text = $this->renderAudit($result);
+        self::assertStringContainsString('Flaw 5.', $text);
+        self::assertStringNotContainsString('Flaw 6.', $text);
+        self::assertStringContainsString('2 more', $text);
+        self::assertStringContainsString('Flaw 7.', $this->renderAudit($result, OutputInterface::VERBOSITY_VERBOSE));
+    }
+
+    private function renderAudit(AuditResult $result, int $verbosity = OutputInterface::VERBOSITY_NORMAL): string
+    {
+        $output = new BufferedOutput($verbosity);
+        (new Reporter())->renderAuditResult($output, $result);
+
+        return $output->fetch();
     }
 
     public function testScanSeparatesGitStateFromPath(): void

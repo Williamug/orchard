@@ -14,13 +14,14 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Smart Probing** — Instantly scan directories (flat or recursive) to discover Laravel projects.
 *   **Unified Status** — Get a high-level table view of Laravel versions, PHP constraints, Git status, and Composer versions across your entire fleet.
 *   **Outdated Reporting** — Aggregate `composer outdated` results from every project into a single, scanable report.
+*   **Security Audit** — Find known vulnerabilities in the dependencies of all projects at once.
 *   **Git Guard** — Built-in safety enforcement. Orchard **refuses** to update any project with uncommitted git changes, ensuring you never lose local work.
 *   **Auto-Branching** — Automatically create dated Git branches (e.g., `chore/orchard-update-2026-02-19`) before running updates, following best-practice deployment workflows.
 *   **Interactive Wizard** — Select exactly which projects to update using a multi-select prompt.
 *   **Change Summary** — See which packages changed in each project, such as `laravel/framework v12.1.0 → v12.3.0`.
 *   **Parallel Processing** — High-speed concurrent updates powered by Symfony Process, with smart CPU-aware throttling.
 *   **Self-Update** — Keep Orchard current with a single command (`orchard self-update`).
-*   **CI/CD Ready** — `scan`, `status`, `outdated` and `update` support a `--json` flag for easy integration with automation scripts and monitoring dashboards.
+*   **CI/CD Ready** — `scan`, `status`, `outdated`, `audit` and `update` support a `--json` flag for easy integration with automation scripts and monitoring dashboards.
 
 ---
 
@@ -103,7 +104,20 @@ orchard outdated
 orchard outdated --path=path/to/your/projects --exclude=legacy-cms
 ```
 
-### 4. Bulk Maintenance (`update`)
+### 4. Finding Vulnerabilities (`audit`)
+Running `audit` checks the locked packages of every project for known security vulnerabilities, using `composer audit`.
+```bash
+orchard audit
+
+# List every problem, with affected versions and links
+orchard audit -v
+```
+
+The five most severe problems of each project are shown by default.
+
+Packages that Composer lists as malware are reported too. Abandoned packages are only mentioned. The exit code is `1` if a project is vulnerable or could not be checked, so you can use it in CI. Advisories ignored in a project's `composer.json` stay ignored.
+
+### 5. Bulk Maintenance (`update`)
 The core of Orchard. Safely run `composer update` across your fleet.
 ```bash
 # Update all clean projects in parallel
@@ -130,7 +144,7 @@ With `--auto-branch`, a project is skipped if the branch already exists, unless 
 
 When an update fails, Orchard shows Composer's error and leaves the project as it is, so you can inspect it. Set `timeout` (in seconds) in your configuration to fail updates that take too long.
 
-### 5. Self-Update (`self-update`)
+### 6. Self-Update (`self-update`)
 If you are running the PHAR version, you can update Orchard itself to the latest release:
 ```bash
 orchard self-update
@@ -158,13 +172,14 @@ On Windows, v1.1.0 cannot replace itself. Download the new version manually once
 
 ## JSON Output
 
-`scan`, `status`, `outdated` and `update` accept `--json`.
+`scan`, `status`, `outdated`, `audit` and `update` accept `--json`.
 
 | Command | Structure |
 | :--- | :--- |
 | `scan` | List of `name`, `path`, `laravel_version`, `php_constraint`, `git_status` |
 | `status` | The same, plus `composer` (the Composer version) |
 | `outdated` | List of `project`, `path`, `failed`, `error`, `packages` (as returned by `composer outdated`) |
+| `audit` | List of `project`, `path`, `failed`, `error`, `vulnerabilities` (list of `package`, `version`, `severity`, `title`, `id`, `affected_versions`, `link`), `abandoned` (list of `package`, `replacement`) |
 | `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `changes`, `error`) |
 
 Each entry in `changes` has `name`, `from`, `to` and `direct`. `from` is `null` for added packages, and `to` is `null` for removed ones.
@@ -199,7 +214,7 @@ Set persistent defaults by creating a `~/.orchard.json` file. This is ideal for 
 | `exclude` | Directory names of projects to ignore | `[]` |
 | `auto_branch` | Create an update branch before each update | `false` |
 | `branch_prefix` | Start of the branch name. The date is appended | `chore/orchard-update` |
-| `timeout` | Seconds allowed per project in `update` and `outdated`. `0` means no limit | `0` |
+| `timeout` | Seconds allowed per project in `update`, `outdated` and `audit`. `0` means no limit | `0` |
 
 **Resolution Priority:**
 1.  Explicit CLI Flags (e.g., `--parallel=10`)
@@ -227,8 +242,8 @@ Orchard is built for developers who care about stability. We follow strict safet
 
 | Code | Meaning |
 | :--- | :--- |
-| `0` | **Success** — All projects updated or skipped safely. |
-| `1` | **Warning** — One or more project updates failed, or `self-update` failed. |
+| `0` | **Success** — Nothing failed. Projects may have been skipped. |
+| `1` | **Warning** — An update failed, `audit` found vulnerabilities or could not check a project, or `self-update` failed. |
 | `2` | **Error** — Invalid configuration, path or combination of options. |
 
 ---
