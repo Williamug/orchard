@@ -93,6 +93,8 @@ orchard scan --path=path/to/your/projects --recursive
 orchard scan --json
 ```
 
+`vendor` and `node_modules` directories are never scanned, so installed packages are not mistaken for projects.
+
 ### 2. Auditing Health (`status`)
 The `status` command provides a bird's-eye view of your project versions and Git hygiene.
 ```bash
@@ -123,6 +125,8 @@ orchard update --interactive
 # The "Safety First" Workflow: Dry run + Auto-branch
 orchard update --auto-branch --dry-run
 ```
+
+A dry run never modifies your projects: it runs no `composer update` and creates no branches.
 
 ### 5. Self-Update (`self-update`)
 If you are running the PHAR version, you can update Orchard itself to the latest release:

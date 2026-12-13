@@ -87,7 +87,11 @@ class UpdateCommand extends Command
                 ));
 
                 if ($autoBranch !== null) {
-                    $output->writeln(sprintf('   <comment>Auto-branch enabled: %s</comment>', $autoBranch));
+                    $output->writeln(sprintf(
+                        '   <comment>%s: %s</comment>',
+                        $dryRun ? 'Auto-branch (would create)' : 'Auto-branch enabled',
+                        $autoBranch,
+                    ));
                 }
             }
 
