@@ -1,9 +1,6 @@
 {
   "output": "dist/orchard.phar",
   "compression": "GZ",
-  "directories": [
-    "config"
-  ],
   "finder": [
     {
       "in": "src"

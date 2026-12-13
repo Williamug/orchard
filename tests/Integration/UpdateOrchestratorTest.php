@@ -32,19 +32,17 @@ class UpdateOrchestratorTest extends TestCase
     /** @var list<string> Names of the projects composer was prepared for */
     private array $updated = [];
 
-    private ?float $timeout = null;
-
     protected function setUp(): void
     {
         $this->tmpDir = sys_get_temp_dir() . '/orchard_update_' . uniqid();
         mkdir($this->tmpDir, 0755, true);
 
         $composer = $this->createStub(ComposerRunner::class);
-        $composer->method('createUpdateProcess')->willReturnCallback(function (string $path): Process {
+        $composer->method('createUpdateProcess')->willReturnCallback(function (string $path, int $timeout): Process {
             $name            = basename($path);
             $this->updated[] = $name;
 
-            return new Process([PHP_BINARY, '-r', $this->scripts[$name] ?? ''], $path, timeout: $this->timeout);
+            return new Process([PHP_BINARY, '-r', $this->scripts[$name] ?? ''], $path, timeout: $timeout ?: null);
         });
 
         $this->orchestrator = new UpdateOrchestrator(new GitGuard(), $composer, new GitBranchManager());
@@ -110,12 +108,12 @@ class UpdateOrchestratorTest extends TestCase
     #[TestWith([2])]
     public function testTimeoutFailsOnlyTheSlowProject(int $parallel): void
     {
-        $this->timeout          = 1.0;
         $this->scripts['app-a'] = 'sleep(10);';
 
         $results = $this->orchestrator->run(
             [$this->createProject('app-a'), $this->createProject('app-b')],
             parallel: $parallel,
+            timeout: 1,
         );
 
         $this->assertResult(UpdateStatus::FAILED, 'Timed out after 1s', $results[0]);
@@ -147,13 +145,13 @@ class UpdateOrchestratorTest extends TestCase
     public function testFreeSlotIsReusedAndResultsKeepInputOrder(): void
     {
         // app-a only finishes once app-c has run, so a batch of two would never complete
-        $this->timeout          = 10.0;
         $this->scripts['app-a'] = 'while (!file_exists("../c-ran")) { usleep(10000); clearstatcache(); }';
         $this->scripts['app-c'] = 'touch("../c-ran");';
 
         $results = $this->orchestrator->run(
             [$this->createProject('app-a'), $this->createProject('app-b'), $this->createProject('app-c')],
             parallel: 2,
+            timeout: 10,
         );
 
         self::assertSame(['app-a', 'app-b', 'app-c'], array_map(static fn ($r) => $r->project->name, $results));

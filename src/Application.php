@@ -10,6 +10,7 @@ use Orchard\Command\SelfUpdateCommand;
 use Orchard\Command\StatusCommand;
 use Orchard\Command\UpdateCommand;
 use Orchard\Service\ComposerRunner;
+use Orchard\Service\ConfigLoader;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
 use Orchard\Service\LaravelDetector;
@@ -23,62 +24,30 @@ class Application extends SymfonyApplication
 {
     private const VERSION = '1.0.1';
 
-    public function __construct()
+    public function __construct(?ConfigLoader $configLoader = null)
     {
         parent::__construct('🍃 Orchard', self::VERSION);
 
-        $config = $this->loadConfig();
+        $configLoader ??= new ConfigLoader(self::homeDirectory());
 
-        // Instantiate services
-        $detector    = new LaravelDetector();
-        $gitGuard    = new GitGuard();
-        $branchManager = new GitBranchManager();
-        $scanner     = new ProjectScanner($detector, $gitGuard);
-        $composer    = new ComposerRunner((int) ($config['timeout'] ?? 0));
-        $outdated    = new OutdatedRunner((int) ($config['timeout'] ?? 0));
-        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, $branchManager);
-        $reporter    = new Reporter();
+        $gitGuard     = new GitGuard();
+        $composer     = new ComposerRunner();
+        $scanner      = new ProjectScanner(new LaravelDetector(), $gitGuard);
+        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, new GitBranchManager());
+        $reporter     = new Reporter();
 
-        // Register commands
-        $this->add(new ScanCommand($scanner, $reporter, $config));
-        $this->add(new StatusCommand($scanner, $composer, $reporter, $config));
-        $this->add(new UpdateCommand($scanner, $orchestrator, $reporter, $config));
-        $this->add(new OutdatedCommand($scanner, $outdated, $reporter, $config));
-        $this->add(new SelfUpdateCommand());
+        $this->addCommands([
+            new ScanCommand($configLoader, $scanner, $reporter),
+            new StatusCommand($configLoader, $scanner, $reporter, $composer),
+            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator),
+            new OutdatedCommand($configLoader, $scanner, $reporter, new OutdatedRunner()),
+            new SelfUpdateCommand(),
+        ]);
     }
 
-    /**
-     * Load config from ~/.orchard.json merged over internal defaults.
-     *
-     * @return array<string, mixed>
-     */
-    private function loadConfig(): array
+    private static function homeDirectory(): ?string
     {
-        $defaults = require __DIR__ . '/../config/default.php';
-
-        $home = $_SERVER['HOME'] ?? getenv('HOME');
-        if (!$home && getenv('USERPROFILE')) {
-            $home = getenv('USERPROFILE');
-        }
-
-        $userConfigPath = ($home ?: '~') . '/.orchard.json';
-
-        if (!file_exists($userConfigPath)) {
-            return $defaults;
-        }
-
-        $content = file_get_contents($userConfigPath);
-
-        if ($content === false) {
-            return $defaults;
-        }
-
-        $userConfig = json_decode($content, true);
-
-        if (!is_array($userConfig)) {
-            return $defaults;
-        }
-
-        return array_merge($defaults, $userConfig);
+        // USERPROFILE is the Windows equivalent of HOME
+        return ($_SERVER['HOME'] ?? null) ?: getenv('HOME') ?: getenv('USERPROFILE') ?: null;
     }
 }

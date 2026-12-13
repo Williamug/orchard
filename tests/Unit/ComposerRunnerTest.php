@@ -11,7 +11,7 @@ class ComposerRunnerTest extends TestCase
 {
     public function testUpdateProcessIsConfiguredButNotStarted(): void
     {
-        $process = (new ComposerRunner(300))->createUpdateProcess('/some/project');
+        $process = (new ComposerRunner())->createUpdateProcess('/some/project', 300);
 
         self::assertFalse($process->isStarted());
         self::assertSame('/some/project', $process->getWorkingDirectory());
@@ -21,6 +21,6 @@ class ComposerRunnerTest extends TestCase
 
     public function testZeroTimeoutMeansNoTimeout(): void
     {
-        self::assertNull((new ComposerRunner(0))->createUpdateProcess('/some/project')->getTimeout());
+        self::assertNull((new ComposerRunner())->createUpdateProcess('/some/project', 0)->getTimeout());
     }
 }

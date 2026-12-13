@@ -35,6 +35,7 @@ class UpdateOrchestrator
      *
      * @param list<Project> $projects
      * @param list<string>  $exclude
+     * @param int           $timeout Seconds allowed per project, or 0 for no limit
      * @return list<UpdateResult>
      */
     public function run(
@@ -43,6 +44,7 @@ class UpdateOrchestrator
         bool $dryRun = false,
         int $parallel = 1,
         ?string $autoBranchName = null,
+        int $timeout = 0,
     ): array {
         $parallel = max(1, min($parallel, $this->getMaxParallel()));
 
@@ -57,7 +59,7 @@ class UpdateOrchestrator
                 $project = $queue[$index];
                 unset($queue[$index]);
 
-                $started = $this->start($project, $exclude, $dryRun, $autoBranchName, $repoBlock);
+                $started = $this->start($project, $exclude, $dryRun, $autoBranchName, $timeout, $repoBlock);
 
                 if ($started instanceof UpdateResult) {
                     $results[$index] = $started;
@@ -121,6 +123,7 @@ class UpdateOrchestrator
         array $exclude,
         bool $dryRun,
         ?string $autoBranchName,
+        int $timeout,
         array &$repoBlock,
     ): Process|UpdateResult {
         if (in_array($project->name, $exclude, true)) {
@@ -155,7 +158,7 @@ class UpdateOrchestrator
             }
 
             $branch  = $autoBranchName;
-            $process = $this->composerRunner->createUpdateProcess($project->path);
+            $process = $this->composerRunner->createUpdateProcess($project->path, $timeout);
             $process->start();
 
             return $process;

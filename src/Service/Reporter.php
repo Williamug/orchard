@@ -24,6 +24,23 @@ class Reporter
     private const MAX_ERROR_LINES = 20;
 
     // -------------------------------------------------------------------------
+    // Error reporting
+    // -------------------------------------------------------------------------
+
+    public function renderErrorHuman(OutputInterface $output, string $message): void
+    {
+        $output->writeln(sprintf('<error>%s</error>', OutputFormatter::escape($message)));
+    }
+
+    public function renderErrorJson(OutputInterface $output, string $message): void
+    {
+        $output->writeln(json_encode(
+            ['error' => $message],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+        ));
+    }
+
+    // -------------------------------------------------------------------------
     // Update reporting
     // -------------------------------------------------------------------------
 
@@ -206,7 +223,7 @@ class Reporter
     public function renderOutdatedHuman(OutputInterface $output, array $results): void
     {
         if (empty($results)) {
-            $output->writeln('<comment>No projects to check.</comment>');
+            $output->writeln('<comment>No Laravel projects found.</comment>');
             return;
         }
 

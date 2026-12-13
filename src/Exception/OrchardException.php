@@ -16,6 +16,11 @@ class OrchardException extends \RuntimeException
         return new self(sprintf('Configuration error: %s', $message));
     }
 
+    public static function scanFailed(string $error): self
+    {
+        return new self(sprintf('Could not scan for projects: %s', $error));
+    }
+
     public static function branchFailed(string $branch, string $error): self
     {
         return new self(sprintf('Could not create branch "%s": %s', $branch, $error));
