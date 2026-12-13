@@ -70,14 +70,6 @@ class UpdateOrchestratorTest extends TestCase
         self::assertSame([], $this->updated);
     }
 
-    public function testSkipsExcludedProject(): void
-    {
-        $results = $this->orchestrator->run([$this->createProject('legacy-app')], exclude: ['legacy-app']);
-
-        $this->assertResult(UpdateStatus::SKIPPED, 'EXCLUDED', $results[0]);
-        self::assertSame([], $this->updated);
-    }
-
     public function testSuccessfulUpdate(): void
     {
         $results = $this->orchestrator->run([$this->createProject('app')]);

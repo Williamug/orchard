@@ -30,9 +30,4 @@ class OrchardException extends \RuntimeException
     {
         return new self(sprintf('Could not create branch "%s": %s', $branch, $error));
     }
-
-    public static function invalidParallel(int $max): self
-    {
-        return new self(sprintf('Parallel value must be between 1 and %d (CPU cores × 2).', $max));
-    }
 }

@@ -36,7 +36,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 
 ### From Source
 ```bash
-git clone https://github.com/your-org/orchard.git
+git clone https://github.com/Williamug/orchard.git
 cd orchard
 composer install --no-dev
 chmod +x bin/orchard
@@ -81,7 +81,7 @@ Building Orchard as a PHAR (PHP Archive) makes it a single portable executable t
 ## Usage Guide
 
 ### 1. Finding Projects (`scan`)
-Use `scan` to verify which projects Orchard detects in a given directory.
+Use `scan` to verify which projects Orchard detects in a given directory. If the directory is itself a Laravel project, it is included.
 ```bash
 # Scan current directory
 orchard scan
@@ -127,6 +127,8 @@ orchard update --auto-branch --dry-run
 ```
 
 A dry run never modifies your projects: it runs no `composer update` and creates no branches.
+
+In interactive mode, answer with project names or numbers separated by commas. If several projects share a name, use their numbers.
 
 With `--auto-branch`, a project is skipped if the branch already exists, unless that branch is checked out and clean. In that case Orchard continues on it.
 

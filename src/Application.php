@@ -16,6 +16,7 @@ use Orchard\Service\GitGuard;
 use Orchard\Service\LaravelDetector;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
+use Orchard\Service\ProjectSelector;
 use Orchard\Service\Reporter;
 use Orchard\Service\SelfUpdater;
 use Orchard\Service\UpdateOrchestrator;
@@ -40,7 +41,7 @@ class Application extends SymfonyApplication
         $this->addCommands([
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
-            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator),
+            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, new ProjectSelector()),
             new OutdatedCommand($configLoader, $scanner, $reporter, new OutdatedRunner()),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);

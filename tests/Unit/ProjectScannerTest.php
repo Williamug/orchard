@@ -91,6 +91,42 @@ class ProjectScannerTest extends TestCase
         self::assertSame(['my-app'], array_column($projects, 'name'));
     }
 
+    public function testScanIncludesBaseDirectoryItself(): void
+    {
+        $this->createLaravelProject('my-app');
+        $this->createLaravelProject('my-app/admin');
+
+        $names = array_column($this->scanner->scan($this->tmpDir . '/my-app'), 'name');
+
+        self::assertSame(['admin', 'my-app'], $names);
+    }
+
+    public function testRelativeBaseDirectoryGetsItsRealName(): void
+    {
+        $this->createLaravelProject('my-app');
+        $previous = getcwd();
+        chdir($this->tmpDir . '/my-app');
+
+        try {
+            $projects = $this->scanner->scan('.');
+        } finally {
+            chdir($previous);
+        }
+
+        self::assertSame(['my-app'], array_column($projects, 'name'));
+    }
+
+    public function testSymlinkedBaseDirectoryKeepsItsName(): void
+    {
+        $this->createLaravelProject('release-42');
+        symlink($this->tmpDir . '/release-42', $this->tmpDir . '/current');
+
+        $projects = $this->scanner->scan($this->tmpDir . '/current');
+        unlink($this->tmpDir . '/current');
+
+        self::assertSame(['current'], array_column($projects, 'name'));
+    }
+
     public function testRecursiveScanFindsNestedProjects(): void
     {
         $this->createLaravelProject('clients/acme/api');
