@@ -48,6 +48,26 @@ class Reporter
     // Update reporting
     // -------------------------------------------------------------------------
 
+    /**
+     * @param list<UpdateResult> $preview Results of a dry run
+     */
+    public function renderUpdatePreview(OutputInterface $output, array $preview, ?string $branch): void
+    {
+        $output->writeln('');
+
+        foreach ($preview as $result) {
+            $output->writeln($result->reason === UpdateResult::DRY_RUN
+                ? sprintf('  <info>→</info> <options=bold>%s</> will be updated', $result->project->name)
+                : sprintf('  <comment>%s</comment> <options=bold>%s</> will be skipped (%s)', self::ICON_SKIPPED, $result->project->name, $result->reason));
+        }
+
+        if ($branch !== null) {
+            $output->writeln(sprintf('    <comment>on branch %s</comment>', $branch));
+        }
+
+        $output->writeln('');
+    }
+
     public function renderUpdateResult(OutputInterface $output, UpdateResult $result): void
     {
         $icon = match ($result->status) {

@@ -6,6 +6,9 @@ namespace Orchard\DTO;
 
 final readonly class UpdateResult
 {
+    /** Reason given for projects that a dry run would have updated */
+    public const DRY_RUN = 'DRY_RUN';
+
     public function __construct(
         public Project $project,
         public UpdateStatus $status,
@@ -94,7 +97,7 @@ final readonly class UpdateResult
         return new self(
             project: $project,
             status: UpdateStatus::SKIPPED,
-            reason: 'DRY_RUN',
+            reason: self::DRY_RUN,
             duration: 0.0,
             output: '',
             errorOutput: '',

@@ -19,7 +19,6 @@ use Orchard\Service\LaravelDetector;
 use Orchard\Service\LockFileComparer;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
-use Orchard\Service\ProjectSelector;
 use Orchard\Service\Reporter;
 use Orchard\Service\SelfUpdater;
 use Orchard\Service\UpdateOrchestrator;
@@ -45,7 +44,7 @@ class Application extends SymfonyApplication
         $this->addCommands([
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
-            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, new ProjectSelector()),
+            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator),
             new OutdatedCommand($configLoader, $scanner, $reporter, new OutdatedRunner()),
             new AuditCommand($configLoader, $scanner, $reporter, new AuditRunner($lockFiles)),
             new SelfUpdateCommand(new SelfUpdater()),
