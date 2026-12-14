@@ -9,6 +9,7 @@ use Orchard\Command\OutdatedCommand;
 use Orchard\Command\ScanCommand;
 use Orchard\Command\SelfUpdateCommand;
 use Orchard\Command\StatusCommand;
+use Orchard\Command\UiCommand;
 use Orchard\Command\UpdateCommand;
 use Orchard\Service\AuditRunner;
 use Orchard\Service\ComposerRunner;
@@ -44,14 +45,16 @@ class Application extends SymfonyApplication
         $orchestrator = new UpdateOrchestrator($gitGuard, $composer, $branches, $lockFiles);
         $reporter     = new Reporter();
         $auditRunner  = new AuditRunner($lockFiles);
+        $outdated     = new OutdatedRunner();
         $planner      = new UpdatePlanner($lockFiles, $auditRunner);
 
         $this->addCommands([
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
             new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches)),
-            new OutdatedCommand($configLoader, $scanner, $reporter, new OutdatedRunner()),
+            new OutdatedCommand($configLoader, $scanner, $reporter, $outdated),
             new AuditCommand($configLoader, $scanner, $reporter, $auditRunner),
+            new UiCommand($configLoader, $scanner, $reporter, $orchestrator, $outdated, $auditRunner),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);
     }

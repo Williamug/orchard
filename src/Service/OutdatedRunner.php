@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Service;
 
 use Orchard\DTO\OutdatedResult;
+use Orchard\DTO\Project;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
@@ -17,18 +18,40 @@ class OutdatedRunner
     /**
      * @param int $timeout Seconds, or 0 for no limit
      */
-    public function check(string $projectName, string $projectPath, int $timeout = 0): OutdatedResult
+    public function check(Project $project, int $timeout = 0): OutdatedResult
     {
-        $process = new Process(
-            command: self::COMPOSER_COMMAND,
-            cwd: $projectPath,
-            timeout: $timeout > 0 ? $timeout : null,
-        );
+        $process = $this->createProcess($project, $timeout);
 
         try {
             $process->run();
         } catch (ProcessTimedOutException) {
-            return OutdatedResult::failed($projectName, $projectPath, sprintf('Timed out after %ds', $timeout));
+            return $this->read($project, $process, timedOut: true);
+        }
+
+        return $this->read($project, $process);
+    }
+
+    /**
+     * Build the process without starting it, so the caller controls scheduling.
+     */
+    public function createProcess(Project $project, int $timeout = 0): Process
+    {
+        return new Process(
+            command: self::COMPOSER_COMMAND,
+            cwd: $project->path,
+            timeout: $timeout > 0 ? $timeout : null,
+        );
+    }
+
+    /**
+     * Turn a finished process into a result.
+     */
+    public function read(Project $project, Process $process, bool $timedOut = false): OutdatedResult
+    {
+        [$projectName, $projectPath] = [$project->name, $project->path];
+
+        if ($timedOut) {
+            return OutdatedResult::failed($projectName, $projectPath, sprintf('Timed out after %ds', (int) $process->getTimeout()));
         }
 
         $data = json_decode($process->getOutput(), true);

@@ -490,8 +490,6 @@ class UpdateCommand extends ProjectCommand
             return null;
         }
 
-        $prefix = $input->getOption('branch-prefix') ?? $config->branchPrefix;
-
-        return sprintf('%s-%s', rtrim((string) $prefix, '-'), date('Y-m-d'));
+        return $config->updateBranch($input->getOption('branch-prefix'));
     }
 }

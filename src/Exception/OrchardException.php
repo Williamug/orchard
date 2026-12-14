@@ -21,6 +21,11 @@ class OrchardException extends \RuntimeException
         return new self('Pull requests need the GitHub CLI. Install "gh" and run "gh auth login".');
     }
 
+    public static function uiUnavailable(): self
+    {
+        return new self('The terminal UI needs an interactive terminal, and does not work on Windows. Use the other commands instead.');
+    }
+
     public static function updateFailed(string $error): self
     {
         return new self(sprintf('Self-update failed: %s', $error));

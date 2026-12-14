@@ -38,16 +38,21 @@ abstract class ProjectCommand extends Command
 
     protected function configure(): void
     {
+        $this->addProjectOptions();
+        $this->addOption('json', null, InputOption::VALUE_NONE, 'Output as JSON');
+    }
+
+    final protected function addProjectOptions(): void
+    {
         $this
             ->addOption('path', 'p', InputOption::VALUE_REQUIRED, 'Base path to scan (overrides config and current directory)')
             ->addOption('recursive', 'r', InputOption::VALUE_NONE, 'Scan recursively')
-            ->addOption('exclude', null, InputOption::VALUE_REQUIRED, 'Comma-separated list of project names to exclude (overrides config)')
-            ->addOption('json', null, InputOption::VALUE_NONE, 'Output as JSON');
+            ->addOption('exclude', null, InputOption::VALUE_REQUIRED, 'Comma-separated list of project names to exclude (overrides config)');
     }
 
     final protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $json = (bool) $input->getOption('json');
+        $json = $input->hasOption('json') && $input->getOption('json');
 
         try {
             return $this->handle($input, $output, $this->configLoader->load(), $json);

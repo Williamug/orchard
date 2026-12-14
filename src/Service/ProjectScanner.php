@@ -63,20 +63,27 @@ class ProjectScanner
                 continue;
             }
 
-            $isGitRepo   = $this->gitGuard->isRepo($projectPath);
-            $isGitClean  = $isGitRepo && $this->gitGuard->isClean($projectPath);
-
-            $projects[] = new Project(
-                name: $projectName,
-                path: $projectPath,
-                laravelVersion: $this->detector->getLaravelVersion($projectPath),
-                phpConstraint: $this->detector->getPhpConstraint($projectPath),
-                isGitRepo: $isGitRepo,
-                isGitClean: $isGitClean,
-            );
+            $projects[] = $this->inspect($projectPath, $projectName);
         }
 
         return $projects;
+    }
+
+    /**
+     * Read the current state of a project.
+     */
+    public function inspect(string $path, string $name): Project
+    {
+        $isGitRepo = $this->gitGuard->isRepo($path);
+
+        return new Project(
+            name: $name,
+            path: $path,
+            laravelVersion: $this->detector->getLaravelVersion($path),
+            phpConstraint: $this->detector->getPhpConstraint($path),
+            isGitRepo: $isGitRepo,
+            isGitClean: $isGitRepo && $this->gitGuard->isClean($path),
+        );
     }
 
     /**

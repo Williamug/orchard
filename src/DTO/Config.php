@@ -23,4 +23,12 @@ final readonly class Config
         /** @var list<string> Shell commands to run in each updated project */
         public array $checks = [],
     ) {}
+
+    /**
+     * Name of today's update branch.
+     */
+    public function updateBranch(?string $prefix = null): string
+    {
+        return sprintf('%s-%s', rtrim($prefix ?? $this->branchPrefix, '-'), date('Y-m-d'));
+    }
 }
