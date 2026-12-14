@@ -18,6 +18,7 @@ class UpdateOrchestrator
     private const SKIP_REASON_DIRTY         = 'DIRTY_GIT';
     private const SKIP_REASON_NO_REPO       = 'NOT_GIT_REPO';
     private const SKIP_REASON_BRANCH_EXISTS = 'BRANCH_EXISTS';
+    private const SKIP_REASON_UNPUSHED_BASE = 'UNPUSHED_BASE';
     private const FAIL_REASON_BRANCH        = 'BRANCH_FAILED';
 
     private const POLL_INTERVAL_MICROSECONDS = 20_000;
@@ -39,6 +40,8 @@ class UpdateOrchestrator
      * @param int           $timeout Seconds allowed per update and per check, or 0 for no limit
      * @param array<string, list<string>> $packages Packages to update by project path. Other projects are updated fully.
      * @param list<string>  $checks Shell commands that must succeed after an update that changed something
+     * @param bool          $trackFiles Record which files Composer changed
+     * @param bool          $requirePushedBase Skip projects whose branch is not up to date on its remote
      * @return list<UpdateResult>
      */
     public function run(
@@ -50,6 +53,8 @@ class UpdateOrchestrator
         ?UpdateListener $listener = null,
         array $packages = [],
         array $checks = [],
+        bool $trackFiles = false,
+        bool $requirePushedBase = false,
     ): array {
         $parallel = max(1, min($parallel, $this->getMaxParallel()));
 
@@ -67,7 +72,7 @@ class UpdateOrchestrator
 
                 $before  = $this->lockFiles->snapshot($project->path);
                 $targets = $packages[$project->path] ?? [];
-                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $repoBlock);
+                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $requirePushedBase, $repoBlock);
 
                 if ($started instanceof UpdateResult) {
                     $results[$index] = $started->with(packages: $targets);
@@ -81,6 +86,8 @@ class UpdateOrchestrator
                         'packages' => $targets,
                         'check'    => null,
                         'checks'   => $checks,
+                        'nested'   => $trackFiles ? $this->nestedProjects($project, $projects) : null,
+                        'files'    => [],
                     ];
                 }
             }
@@ -89,7 +96,10 @@ class UpdateOrchestrator
                 $result = $this->poll($running[$index], $autoBranchName, $timeout);
 
                 if ($result !== null) {
-                    $results[$index] = $result->with(packages: $running[$index]['packages']);
+                    $results[$index] = $result->with(
+                        packages: $running[$index]['packages'],
+                        files: $running[$index]['files'],
+                    );
                     unset($running[$index]);
                     $listener?->finished($results[$index]);
                 }
@@ -147,6 +157,7 @@ class UpdateOrchestrator
         ?string $autoBranchName,
         int $timeout,
         array $packages,
+        bool $requirePushedBase,
         array &$repoBlock,
     ): Process|UpdateResult {
         $branch = null;
@@ -161,7 +172,7 @@ class UpdateOrchestrator
             // Projects can share a repository. Prepare each one once, otherwise the
             // first project's update would make its siblings look dirty.
             if (!array_key_exists($root, $repoBlock)) {
-                $repoBlock[$root] = $this->prepareRepository($root, $dryRun, $autoBranchName);
+                $repoBlock[$root] = $this->prepareRepository($root, $dryRun, $autoBranchName, $requirePushedBase);
             }
 
             $block = $repoBlock[$root];
@@ -192,14 +203,45 @@ class UpdateOrchestrator
     }
 
     /**
+     * @param list<Project> $projects
+     * @return list<string> Directories of other projects inside $project, relative to it
+     */
+    private function nestedProjects(Project $project, array $projects): array
+    {
+        $prefix = rtrim($project->path, '/\\') . DIRECTORY_SEPARATOR;
+        $nested = array_filter(
+            array_column($projects, 'path'),
+            static fn (string $path) => $path !== $project->path && str_starts_with($path, $prefix),
+        );
+
+        return array_values(array_map(
+            static fn (string $path) => str_replace('\\', '/', substr($path, strlen($prefix))),
+            $nested,
+        ));
+    }
+
+    /**
      * Check that a repository is safe to update and put it on the update branch.
      *
      * @return array{status: UpdateStatus, reason: string, error: string}|null Why it is blocked, or null if ready
      */
-    private function prepareRepository(string $root, bool $dryRun, ?string $autoBranchName): ?array
+    private function prepareRepository(
+        string $root,
+        bool $dryRun,
+        ?string $autoBranchName,
+        bool $requirePushedBase,
+    ): ?array
     {
         if (!$this->gitGuard->isClean($root)) {
             return $this->block(UpdateStatus::SKIPPED, self::SKIP_REASON_DIRTY);
+        }
+
+        if (
+            $requirePushedBase
+            && $autoBranchName !== null
+            && $this->branchManager->getPushedBase($root, $autoBranchName) === null
+        ) {
+            return $this->block(UpdateStatus::SKIPPED, self::SKIP_REASON_UNPUSHED_BASE);
         }
 
         // Already being on the update branch means an earlier run can be continued
@@ -254,7 +296,8 @@ class UpdateOrchestrator
      *
      * @param array{
      *     project: Project, process: Process, start: float, before: array<string, string>,
-     *     packages: list<string>, check: ?string, checks: list<string>
+     *     packages: list<string>, check: ?string, checks: list<string>,
+     *     nested: list<string>|null, files: list<string>
      * } $job
      */
     private function poll(array &$job, ?string $branch, int $timeout): ?UpdateResult
@@ -285,6 +328,17 @@ class UpdateOrchestrator
         $changes = $this->lockFiles->changesSince($job['before'], $project->path);
         $output  = $process->getOutput();
         $error   = $process->getErrorOutput();
+
+        // Checks can leave files behind, so this must happen before they run
+        if ($failure === null && $check === null && $job['nested'] !== null) {
+            $files = $this->gitGuard->changedFiles($project->path, $job['nested']);
+
+            if ($files === null) {
+                $failure = 'Could not list the changed files';
+            }
+
+            $job['files'] = $files ?? [];
+        }
 
         if ($failure === null) {
             $next = $changes !== [] ? array_shift($job['checks']) : null;

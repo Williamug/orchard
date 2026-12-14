@@ -1,0 +1,280 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Orchard\Tests\Integration;
+
+use Orchard\Application;
+use Orchard\Service\ConfigLoader;
+use Orchard\Tests\FakesComposer;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\Process\Process;
+
+/**
+ * Commits and pushes between real repositories. Only composer and gh are replaced.
+ */
+#[RequiresOperatingSystem('Linux|Darwin')]
+class PublishUpdateTest extends TestCase
+{
+    use FakesComposer;
+
+    private const UPDATE = <<<'SH'
+        echo '{"packages": [{"name": "acme/lib", "version": "2.0"}]}' > composer.lock
+        mkdir -p public && echo new > 'public/new file.js'
+        SH;
+
+    private const GH = <<<'SH'
+        #!/bin/sh
+        dir=$(dirname "$0")
+        case "$1 $2" in
+            "auth token") [ ! -f "$dir/logged-out" ] ;;
+            "pr list") cat "$dir/open-prs" 2>/dev/null || echo '[]' ;;
+            "pr create") [ -f "$dir/pr-fails" ] && { echo 'API is down' >&2; exit 1; }
+                { echo "$*"; cat; } >> "$dir/created"; echo 'https://example.com/pull/1' ;;
+        esac
+        SH;
+
+    private string $branch;
+
+    protected function setUp(): void
+    {
+        $this->tmpDir       = sys_get_temp_dir() . '/orchard_composer_' . uniqid();
+        $this->originalPath = (string) getenv('PATH');
+        mkdir($this->tmpDir);
+        putenv('PATH=' . $this->tmpDir . PATH_SEPARATOR . $this->originalPath);
+
+        file_put_contents($this->tmpDir . '/gh', self::GH);
+        chmod($this->tmpDir . '/gh', 0755);
+        $this->fakeComposer(self::UPDATE);
+        $this->branch = 'chore/orchard-update-' . date('Y-m-d');
+    }
+
+    public function testCommitContainsOnlyWhatComposerChanged(): void
+    {
+        $app = $this->createRepository('app');
+
+        [$exitCode, $projects] = $this->update(['--commit' => true, '--check' => ['echo x > leftover.log']]);
+
+        self::assertSame(0, $exitCode);
+        self::assertSame($this->git($app, 'rev-parse', '--short', 'HEAD'), $projects[0]['commit']);
+        self::assertSame('main', $this->git($app, 'branch', '--show-current'));
+        self::assertSame("composer.lock\npublic/new file.js", $this->git($app, 'show', '--format=', '--name-only', 'HEAD'));
+        self::assertSame('?? leftover.log', $this->git($app, 'status', '--porcelain'));
+        self::assertSame(
+            "chore(deps): update Composer dependencies\n\n- acme/lib: 1.0 → 2.0",
+            $this->git($app, 'log', '-1', '--format=%B'),
+        );
+        // Nothing is pushed
+        self::assertSame('1', $this->git($app, 'rev-list', '--count', 'origin/main..main'));
+    }
+
+    public function testNothingIsCommittedUnlessAsked(): void
+    {
+        $app = $this->createRepository('app');
+
+        $this->update([]);
+
+        self::assertSame('1', $this->git($app, 'rev-list', '--count', 'HEAD'));
+    }
+
+    public function testFailedChecksAreNotPublished(): void
+    {
+        $app = $this->createRepository('app');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true, '--check' => ['exit 1']]);
+
+        self::assertSame(1, $exitCode);
+        self::assertNull($projects[0]['commit']);
+        self::assertNull($projects[0]['pull_request']);
+        self::assertSame('1', $this->git($app, 'rev-list', '--count', 'HEAD'));
+        self::assertSame('', $this->git($app, 'ls-remote', 'origin', $this->branch));
+    }
+
+    public function testFailedCommitIsReported(): void
+    {
+        $app = $this->createRepository('app');
+        file_put_contents($app . '/.git/hooks/pre-commit', "#!/bin/sh\necho 'Hook says no'\nexit 1\n");
+        chmod($app . '/.git/hooks/pre-commit', 0755);
+
+        [$exitCode, $projects] = $this->update(['--commit' => true]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame('Commit failed', $projects[0]['reason']);
+        self::assertSame('Hook says no', $projects[0]['error']);
+    }
+
+    public function testPullRequest(): void
+    {
+        $app  = $this->createRepository('app');
+        $main = $this->git($app, 'rev-parse', 'main');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(0, $exitCode);
+        self::assertSame('https://example.com/pull/1', $projects[0]['pull_request']);
+        self::assertStringStartsWith(
+            "pr create --head {$this->branch} --base main --title chore(deps): update Composer dependencies --body-file -\n- acme/lib",
+            (string) file_get_contents($this->tmpDir . '/created'),
+        );
+        self::assertStringContainsString($this->git($app, 'rev-parse', $this->branch), $this->git($app, 'ls-remote', 'origin', $this->branch));
+        // The main branch is checked out again, and untouched here and on the remote
+        self::assertSame('main', $this->git($app, 'branch', '--show-current'));
+        self::assertSame($main, $this->git($app, 'rev-parse', 'main'));
+        self::assertStringStartsWith($main, $this->git($app, 'ls-remote', 'origin', 'refs/heads/main'));
+    }
+
+    public function testUnpushedWorkIsNeverPublished(): void
+    {
+        $ahead = $this->createRepository('ahead');
+        $this->git($ahead, 'commit', '--allow-empty', '-m', 'Private work');
+        $this->git($this->createRepository('detached'), 'checkout', '--detach');
+        $this->git($this->createRepository('local'), 'checkout', '-b', 'local-only');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(0, $exitCode);
+        self::assertSame(array_fill(0, 3, 'UNPUSHED_BASE'), array_column($projects, 'reason'));
+        self::assertSame('', $this->git($ahead, 'ls-remote', 'origin', $this->branch));
+        self::assertSame('main', $this->git($ahead, 'branch', '--show-current'));
+    }
+
+    public function testFailedPullRequestCanBeResumed(): void
+    {
+        $app = $this->createRepository('app');
+        touch($this->tmpDir . '/pr-fails');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame('Pull request failed', $projects[0]['reason']);
+        self::assertSame('API is down', $projects[0]['error']);
+        self::assertSame($this->branch, $this->git($app, 'branch', '--show-current'));
+
+        unlink($this->tmpDir . '/pr-fails');
+        [$exitCode, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(0, $exitCode);
+        self::assertSame('https://example.com/pull/1', $projects[0]['pull_request']);
+        self::assertSame('main', $this->git($app, 'branch', '--show-current'));
+    }
+
+    public function testExistingPullRequestIsReusedButNotFromForks(): void
+    {
+        $this->createRepository('app');
+        file_put_contents($this->tmpDir . '/open-prs', json_encode([
+            ['url' => 'https://example.com/fork', 'isCrossRepository' => true],
+            ['url' => 'https://example.com/ours', 'isCrossRepository' => false],
+        ]));
+
+        [, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame('https://example.com/ours', $projects[0]['pull_request']);
+        self::assertFileDoesNotExist($this->tmpDir . '/created');
+    }
+
+    public function testNoPullRequestWithoutChanges(): void
+    {
+        $app = $this->createRepository('app');
+        $this->fakeComposer('exit 0');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(0, $exitCode);
+        self::assertNull($projects[0]['pull_request']);
+        self::assertSame('main', $this->git($app, 'branch', '--format=%(refname:short)'));
+    }
+
+    public function testProjectsInOneRepositoryShareAPullRequest(): void
+    {
+        $repository = $this->createRepository('mono', ['', '/api']);
+        $this->fakeComposer(self::UPDATE);
+
+        [, $projects] = $this->update(['--pull-request' => true, '--recursive' => true]);
+
+        self::assertCount(2, $projects);
+        self::assertSame(array_fill(0, 2, 'https://example.com/pull/1'), array_column($projects, 'pull_request'));
+        self::assertSame(
+            "chore(deps): update Composer dependencies in api\nchore(deps): update Composer dependencies",
+            $this->git($repository, 'log', '--reverse', '--format=%s', "main..{$this->branch}"),
+        );
+        // The outer project leaves out the files of the one inside it
+        self::assertSame(
+            "composer.lock\npublic/new file.js",
+            $this->git($repository, 'log', '-1', '--format=', '--name-only', $this->branch),
+        );
+        self::assertSame(1, substr_count((string) file_get_contents($this->tmpDir . '/created'), 'pr create'));
+    }
+
+    public function testStopsEarlyWithoutGitHubLogin(): void
+    {
+        $app = $this->createRepository('app');
+        touch($this->tmpDir . '/logged-out');
+
+        [$exitCode, , $error] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('gh auth login', $error);
+        self::assertSame('', $this->git($app, 'status', '--porcelain'));
+    }
+
+    public function testDryRunPublishesNothing(): void
+    {
+        $app = $this->createRepository('app');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true, '--dry-run' => true]);
+
+        self::assertSame(0, $exitCode);
+        self::assertSame('DRY_RUN', $projects[0]['reason']);
+        self::assertSame('main', $this->git($app, 'branch', '--format=%(refname:short)'));
+    }
+
+    /**
+     * @return array{int, list<array<string, mixed>>, string}
+     */
+    private function update(array $options): array
+    {
+        $application = new Application(new ConfigLoader(null));
+        $application->setAutoExit(false);
+
+        $tester   = new ApplicationTester($application);
+        $exitCode = $tester->run(['command' => 'update', '--path' => $this->tmpDir . '/fleet', '--json' => true, ...$options]);
+        $result   = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+
+        return [$exitCode, $result['projects'] ?? [], $result['error'] ?? ''];
+    }
+
+    /**
+     * @param list<string> $projects Directories with a Laravel project
+     */
+    private function createRepository(string $name, array $projects = ['']): string
+    {
+        $path = $this->tmpDir . '/fleet/' . $name;
+
+        foreach ($projects as $project) {
+            mkdir($path . $project, 0755, true);
+            file_put_contents($path . $project . '/composer.json', '{"require": {"laravel/framework": "^12.0"}}');
+            file_put_contents($path . $project . '/composer.lock', '{"packages": [{"name": "acme/lib", "version": "1.0"}]}');
+        }
+
+        $this->git($this->tmpDir, 'init', '--bare', "remotes/$name.git");
+        $this->git($path, 'init');
+        $this->git($path, 'config', 'user.name', 'Orchard');
+        $this->git($path, 'config', 'user.email', 'test@orchard.dev');
+        $this->git($path, 'config', 'commit.gpgsign', 'false');
+        $this->git($path, 'config', 'core.hooksPath', '.git/hooks');
+        $this->git($path, 'checkout', '-B', 'main');
+        $this->git($path, 'add', '.');
+        $this->git($path, 'commit', '-m', 'Initial');
+        $this->git($path, 'remote', 'add', 'origin', $this->tmpDir . "/remotes/$name.git");
+        $this->git($path, 'push', '--set-upstream', 'origin', 'main');
+
+        return $path;
+    }
+
+    private function git(string $path, string ...$arguments): string
+    {
+        return trim((new Process(['git', ...$arguments], $path))->mustRun()->getOutput());
+    }
+}

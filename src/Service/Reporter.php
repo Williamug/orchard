@@ -104,6 +104,19 @@ class Reporter
         $this->renderErrorDetail($output, $result->errorDetail());
     }
 
+    /**
+     * Show what happened to a result after the update itself.
+     */
+    public function renderPublished(OutputInterface $output, UpdateResult $result, string $outcome): void
+    {
+        $output->writeln(sprintf(
+            '  <info>%s</info> <options=bold>%s</> — %s',
+            self::ICON_SUCCESS,
+            $result->project->name,
+            OutputFormatter::escape($outcome),
+        ));
+    }
+
     public function renderUpdateWarning(OutputInterface $output, UpdateResult $result): void
     {
         $output->writeln(sprintf(
@@ -152,21 +165,23 @@ class Reporter
                 'total_time' => round($totalTime, 2),
             ],
             'projects' => array_map(fn (UpdateResult $r) => [
-                'name'     => $r->project->name,
-                'path'     => $r->project->path,
-                'status'   => $r->status->value,
-                'reason'   => $r->reason,
-                'duration' => round($r->duration, 2),
-                'branch'   => $r->branch,
-                'packages' => $r->packages,
-                'warning'  => $r->warning,
-                'changes'  => array_map(static fn (PackageChange $c) => [
+                'name'         => $r->project->name,
+                'path'         => $r->project->path,
+                'status'       => $r->status->value,
+                'reason'       => $r->reason,
+                'duration'     => round($r->duration, 2),
+                'branch'       => $r->branch,
+                'packages'     => $r->packages,
+                'warning'      => $r->warning,
+                'commit'       => $r->commit,
+                'pull_request' => $r->pullRequest,
+                'changes'      => array_map(static fn (PackageChange $c) => [
                     'name'   => $c->name,
                     'from'   => $c->from,
                     'to'     => $c->to,
                     'direct' => $c->direct,
                 ], $r->changes),
-                'error'    => $r->errorDetail() !== '' ? $r->errorDetail() : null,
+                'error'        => $r->errorDetail() !== '' ? $r->errorDetail() : null,
             ], $results),
         ];
 
