@@ -31,6 +31,10 @@ class HttpServer
      */
     public function __construct(int $port)
     {
+        if (PHP_OS_FAMILY === 'Windows' && $port !== 0 && $this->isAnswering($port)) {
+            throw OrchardException::serverFailed($port, 'it is already in use');
+        }
+
         $socket = @stream_socket_server(sprintf('tcp://%s:%d', self::ADDRESS, $port), $code, $error);
 
         if ($socket === false) {
@@ -78,6 +82,16 @@ class HttpServer
                 $this->close($id);
             }
         }
+    }
+
+    /**
+     * Windows lets several programs listen on the same port, so listening doesn't fail there.
+     */
+    private function isAnswering(int $port): bool
+    {
+        $connection = @stream_socket_client(sprintf('tcp://%s:%d', self::ADDRESS, $port), timeout: 0.5);
+
+        return $connection !== false;
     }
 
     private function accept(): void
