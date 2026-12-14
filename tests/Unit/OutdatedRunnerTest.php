@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Tests\Unit;
 
 use Orchard\DTO\OutdatedResult;
+use Orchard\DTO\Project;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Tests\FakesComposer;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -56,6 +57,6 @@ class OutdatedRunnerTest extends TestCase
     {
         $this->fakeComposer($script);
 
-        return (new OutdatedRunner())->check('app', $this->tmpDir, $timeout);
+        return (new OutdatedRunner())->check(new Project('app', $this->tmpDir, null, null, false, false), $timeout);
     }
 }

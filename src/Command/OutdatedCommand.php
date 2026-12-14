@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Command;
 
 use Orchard\DTO\Config;
+use Orchard\DTO\Project;
 use Orchard\Service\ConfigLoader;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
@@ -39,7 +40,7 @@ class OutdatedCommand extends ProjectCommand
 
         // Sequential for now, as this is a read-only check
         $results = array_map(
-            fn ($project) => $this->runner->check($project->name, $project->path, $config->timeout),
+            fn (Project $project) => $this->runner->check($project, $config->timeout),
             $projects,
         );
 

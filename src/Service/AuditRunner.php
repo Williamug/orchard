@@ -26,20 +26,40 @@ class AuditRunner
      */
     public function check(Project $project, int $timeout = 0): AuditResult
     {
-        if (!is_file($project->path . '/composer.lock')) {
-            return new AuditResult($project, error: 'There is no composer.lock. Run "composer update" to create it.');
-        }
-
-        $process = new Process(
-            command: self::COMPOSER_COMMAND,
-            cwd: $project->path,
-            timeout: $timeout > 0 ? $timeout : null,
-        );
+        $process = $this->createProcess($project, $timeout);
 
         try {
             $process->run();
         } catch (ProcessTimedOutException) {
-            return new AuditResult($project, error: sprintf('Timed out after %ds', $timeout));
+            return $this->read($project, $process, timedOut: true);
+        }
+
+        return $this->read($project, $process);
+    }
+
+    /**
+     * Build the process without starting it, so the caller controls scheduling.
+     */
+    public function createProcess(Project $project, int $timeout = 0): Process
+    {
+        return new Process(
+            command: self::COMPOSER_COMMAND,
+            cwd: $project->path,
+            timeout: $timeout > 0 ? $timeout : null,
+        );
+    }
+
+    /**
+     * Turn a finished process into a result.
+     */
+    public function read(Project $project, Process $process, bool $timedOut = false): AuditResult
+    {
+        if (!is_file($project->path . '/composer.lock')) {
+            return new AuditResult($project, error: 'There is no composer.lock. Run "composer update" to create it.');
+        }
+
+        if ($timedOut) {
+            return new AuditResult($project, error: sprintf('Timed out after %ds', (int) $process->getTimeout()));
         }
 
         // The exit code can't tell vulnerable projects from failed checks, but the output can

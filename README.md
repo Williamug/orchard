@@ -18,6 +18,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Git Guard** — Built-in safety enforcement. Orchard **refuses** to update any project with uncommitted git changes, ensuring you never lose local work.
 *   **Auto-Branching** — Automatically create dated Git branches (e.g., `chore/orchard-update-2026-02-19`) before running updates, following best-practice deployment workflows.
 *   **Interactive Wizard** — Search and select projects, review what will happen, and retry failures.
+*   **Terminal UI** — Browse, check and update all projects on one screen with `orchard ui`.
 *   **Targeted Updates** — Update one package everywhere, or only packages with known vulnerabilities.
 *   **Checks** — Run your tests after each update, and see which projects broke.
 *   **Commits and Pull Requests** — Optionally commit each update, or open a pull request for it on GitHub.
@@ -203,7 +204,30 @@ With `--auto-branch`, a project is skipped if the branch already exists, unless 
 
 When an update fails, Orchard shows Composer's error and leaves the project as it is, so you can inspect it. Set `timeout` (in seconds) in your configuration to fail updates that take too long.
 
-### 6. Self-Update (`self-update`)
+### 6. Everything on One Screen (`ui`)
+Browse all your projects and update them without leaving the screen:
+```bash
+orchard ui
+```
+
+The list shows each project's Laravel version, git state, outdated packages and known vulnerabilities. `3 (high)` means that three packages are vulnerable, and that the most severe problem is rated high. The checks run in the background, so you can start right away. If one shows `unknown`, open the project to see why.
+
+| Key | What it does |
+| :--- | :--- |
+| `↑` `↓` | Move, or scroll |
+| `Enter` | Open a project to see its outdated packages and vulnerabilities |
+| `Space`, `a` | Select a project, or all listed projects |
+| `/` | Find projects by name. `Esc` clears the search |
+| `u` | Update the selected projects, or the highlighted one if none is selected |
+| `s` | The same, but only packages with known vulnerabilities |
+| `r` | Check everything again |
+| `q` | Quit |
+
+Orchard always shows what an update will do and waits for you to confirm it. Failed projects stay selected, so you can press `u` again to retry. Press `Ctrl+C` twice to stop running updates.
+
+Updates follow your configuration, including `parallel`, `auto_branch` and `checks`. To commit updates or open pull requests, use `orchard update`. The screen needs at least 60 × 10 characters, and does not work on Windows.
+
+### 7. Self-Update (`self-update`)
 If you are running the PHAR version, you can update Orchard itself to the latest release:
 ```bash
 orchard self-update
