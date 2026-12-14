@@ -35,6 +35,7 @@ class WebDashboardTest extends TestCase
     #[TestWith(['/', 'text/html'])]
     #[TestWith(['/app.css', 'text/css'])]
     #[TestWith(['/app.js', 'text/javascript'])]
+    #[TestWith(['/theme.js', 'text/javascript'])]
     #[TestWith(['/data.json?x=1', 'application/json'])]
     public function testServesThePage(string $path, string $type): void
     {
@@ -77,6 +78,14 @@ class WebDashboardTest extends TestCase
         $answer = $this->exchange($server, static fn (Request $request) => new Response(200, $body), 'GET / HTTP/1.1');
 
         self::assertStringEndsWith("\r\n\r\n" . $body, $answer);
+    }
+
+    public function testTellsWhereItLookedWhenNothingWasFound(): void
+    {
+        $data = $this->data($this->dashboard());
+
+        self::assertSame([], $data['projects']);
+        self::assertSame(['/sites', false], [$data['path'], $data['recursive']]);
     }
 
     public function testPortInUse(): void
@@ -139,6 +148,8 @@ class WebDashboardTest extends TestCase
         $dashboard = new WebDashboard(
             fn () => $this->projects,
             new BackgroundChecks(new OutdatedRunner(), new AuditRunner(new LockFileComparer()), 4, 0),
+            '/sites',
+            false,
         );
         $dashboard->refresh();
 

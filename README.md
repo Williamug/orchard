@@ -233,11 +233,14 @@ Show the same information on a web page:
 ```bash
 orchard serve
 
+# Show the projects in another folder
+orchard serve --path=path/to/your/projects
+
 # Use another port
 orchard serve --port=9000
 ```
 
-Open the address it prints, by default `http://127.0.0.1:8484`. You can sort, filter and search the projects, and open one to see its vulnerabilities and outdated packages. **Check again** looks for new projects and repeats all checks. Press `Ctrl+C` to stop.
+Open the address it prints, by default `http://127.0.0.1:8484`. You can sort, filter and search the projects, and open one to see its vulnerabilities and outdated packages. **Check again** looks for new projects and repeats all checks. The page follows your system's light or dark theme, or the one you choose at the top. Press `Ctrl+C` to stop.
 
 The page is read-only: it cannot update or change your projects. It is only reachable from this computer, where anyone who is logged in can open it while Orchard runs. It works on Windows too.
 

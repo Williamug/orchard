@@ -15,6 +15,7 @@ use Orchard\Ui\BackgroundChecks;
 use Orchard\Web\HttpServer;
 use Orchard\Web\WebDashboard;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -51,15 +52,24 @@ class ServeCommand extends ProjectCommand
             throw OrchardException::invalidConfig('--port must be a number from 0 to 65535');
         }
 
+        $path      = $this->resolvePath($input, $config);
+        $path      = realpath($path) ?: $path;
         $dashboard = new WebDashboard(
             fn () => $this->findProjects($input, $config),
             new BackgroundChecks($this->outdatedRunner, $this->auditRunner, BackgroundChecks::DEFAULT_PARALLEL, $config->timeout),
+            $path,
+            $this->isRecursive($input, $config),
         );
         $server = new HttpServer($port);
 
-        $dashboard->refresh();
+        $count  = $dashboard->refresh();
 
         $output->writeln(sprintf('<info>🍃 Orchard – open http://127.0.0.1:%d in your browser</info>', $server->port));
+        $output->writeln(sprintf(
+            $count > 0 ? 'Found %d Laravel project(s) in %s' : '<comment>Found %d Laravel projects in %s. Use --path to look somewhere else.</comment>',
+            $count,
+            OutputFormatter::escape($path),
+        ));
         $output->writeln('Only this computer can reach it. Press Ctrl+C to stop.');
 
         // Exiting normally also stops the Composer processes

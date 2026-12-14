@@ -17,9 +17,10 @@ use Orchard\Ui\ProjectRow;
 class WebDashboard
 {
     private const ASSETS = [
-        '/'        => ['index.html', 'text/html; charset=utf-8'],
-        '/app.css' => ['app.css', 'text/css; charset=utf-8'],
-        '/app.js'  => ['app.js', 'text/javascript; charset=utf-8'],
+        '/'         => ['index.html', 'text/html; charset=utf-8'],
+        '/app.css'  => ['app.css', 'text/css; charset=utf-8'],
+        '/app.js'   => ['app.js', 'text/javascript; charset=utf-8'],
+        '/theme.js' => ['theme.js', 'text/javascript; charset=utf-8'],
     ];
 
     /** @var array<string, ProjectRow> By project path */
@@ -33,12 +34,16 @@ class WebDashboard
     public function __construct(
         private readonly \Closure $findProjects,
         private readonly BackgroundChecks $checks,
+        private readonly string $path,
+        private readonly bool $recursive,
     ) {}
 
     /**
      * Look for projects and check all of them again.
+     *
+     * @return int Number of projects
      */
-    public function refresh(): void
+    public function refresh(): int
     {
         $this->checks->stop();
         $this->rows      = [];
@@ -48,6 +53,8 @@ class WebDashboard
             $this->rows[$project->path] = new ProjectRow($project);
             $this->checks->add($project);
         }
+
+        return count($this->rows);
     }
 
     /**
@@ -107,6 +114,8 @@ class WebDashboard
         return json_encode([
             'checked_at' => $this->checkedAt,
             'remaining'  => $this->checks->remaining(),
+            'path'       => $this->path,
+            'recursive'  => $this->recursive,
             'projects'   => array_map(fn (ProjectRow $row) => [
                 'name'            => $row->project->name,
                 'path'            => $row->project->path,

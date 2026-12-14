@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --plane: #f9f9f9;
   --surface: #ffffff;
   --ink: #191919;
@@ -12,8 +12,10 @@
   --serious: #f18a59;
   --critical: #dc3c3d;
 }
+/* The choice on the page wins over the system in both directions */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --plane: #0b0b0b;
     --surface: #191919;
     --ink: #efefef;
@@ -22,6 +24,16 @@
     --ring: rgba(255, 255, 255, 0.1);
     --accent: #6aabf1;
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --plane: #0b0b0b;
+  --surface: #191919;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --line: #303030;
+  --ring: rgba(255, 255, 255, 0.1);
+  --accent: #6aabf1;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -45,6 +57,7 @@ button, input, select {
 }
 button { cursor: pointer; }
 button:disabled { cursor: default; color: var(--ink-2); }
+#refresh { min-width: 118px; }
 
 header { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 20px; }
 h1 { font-size: 20px; margin: 0; }
@@ -89,4 +102,8 @@ h3 { margin: 28px 0 10px; font-size: 16px; }
 .facts dt { display: inline; color: var(--ink-2); }
 .facts dd { display: inline; margin: 0 0 0 6px; }
 pre { margin: 0; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.notice { padding: 20px; }
+.notice h2 { margin: 0 0 8px; font-size: 18px; }
+.notice p { margin: 0 0 8px; }
+.notice pre { padding: 10px 14px; margin: 0 0 12px; background: var(--plane); border-radius: 8px; }
 .empty { margin: 0; padding: 14px 16px; color: var(--ink-2); }

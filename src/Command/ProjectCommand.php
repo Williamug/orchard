@@ -74,12 +74,12 @@ abstract class ProjectCommand extends Command
     {
         return $this->scanner->scan(
             $this->resolvePath($input, $config),
-            $input->getOption('recursive') || $config->recursive,
+            $this->isRecursive($input, $config),
             $this->resolveExclude($input, $config),
         );
     }
 
-    private function resolvePath(InputInterface $input, Config $config): string
+    protected function resolvePath(InputInterface $input, Config $config): string
     {
         $cliPath = $input->getOption('path');
 
@@ -105,6 +105,11 @@ abstract class ProjectCommand extends Command
         }
 
         return $config->basePath;
+    }
+
+    protected function isRecursive(InputInterface $input, Config $config): bool
+    {
+        return $input->getOption('recursive') || $config->recursive;
     }
 
     /**
