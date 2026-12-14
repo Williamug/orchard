@@ -1,0 +1,62 @@
+# Installation
+
+[← Back to the overview](../README.md)
+
+## Requirements
+
+- **PHP 8.2 or newer** with the `mbstring` extension
+- **Composer** and **Git**, both available in your `PATH`
+- **Linux, macOS or Windows**
+- Only for `orchard update --pull-request`: the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`
+
+## Linux and macOS
+
+Orchard is a single file. Download it, make it executable, and move it to a directory in your `PATH`:
+
+```bash
+curl -fL -o orchard.phar https://github.com/Williamug/orchard/releases/latest/download/orchard.phar
+chmod +x orchard.phar
+sudo mv orchard.phar /usr/local/bin/orchard
+```
+
+If you have a directory of your own in your `PATH`, such as `~/.local/bin`, you can use that instead. Then you need `sudo` neither now nor for updates.
+
+## Windows
+
+1. Create a directory for your command-line tools, such as `C:\bin`, and save [orchard.phar](https://github.com/Williamug/orchard/releases/latest/download/orchard.phar) there.
+2. In the same directory, create a file named `orchard.bat` with this content:
+   ```batch
+   @php "%~dp0orchard.phar" %*
+   ```
+3. Add the directory to your `PATH` environment variable.
+
+Two things differ on Windows: `orchard ui` is not available, and `orchard update` asks its questions as plain text.
+
+## Check that it works
+
+```bash
+orchard --version
+```
+
+Next, [tell Orchard where your projects are](../README.md#2-tell-orchard-where-your-projects-are).
+
+## Updating Orchard
+
+```bash
+orchard self-update
+```
+
+The download is only installed if it matches the SHA-256 checksum published by GitHub. If Orchard is in a system directory such as `/usr/local/bin`, run the command with `sudo`.
+
+On Windows, v1.1.0 cannot replace itself. Download the new version manually once. Later versions can update themselves.
+
+## From source
+
+```bash
+git clone https://github.com/Williamug/orchard.git
+cd orchard
+composer install
+php bin/orchard --version
+```
+
+`self-update` only works for the downloaded file. From source, use `git pull` and `composer install`.
