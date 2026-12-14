@@ -26,6 +26,11 @@ class OrchardException extends \RuntimeException
         return new self('The terminal UI needs an interactive terminal, and does not work on Windows. Use the other commands instead.');
     }
 
+    public static function serverFailed(int $port, string $error): self
+    {
+        return new self(sprintf('Could not listen on port %d (%s). Choose another one with --port.', $port, $error));
+    }
+
     public static function updateFailed(string $error): self
     {
         return new self(sprintf('Self-update failed: %s', $error));

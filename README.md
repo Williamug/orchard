@@ -19,6 +19,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Auto-Branching** — Automatically create dated Git branches (e.g., `chore/orchard-update-2026-02-19`) before running updates, following best-practice deployment workflows.
 *   **Interactive Wizard** — Search and select projects, review what will happen, and retry failures.
 *   **Terminal UI** — Browse, check and update all projects on one screen with `orchard ui`.
+*   **Web Dashboard** — See the state of all projects in your browser with `orchard serve`. Read-only, and only on your computer.
 *   **Targeted Updates** — Update one package everywhere, or only packages with known vulnerabilities.
 *   **Checks** — Run your tests after each update, and see which projects broke.
 *   **Commits and Pull Requests** — Optionally commit each update, or open a pull request for it on GitHub.
@@ -227,7 +228,20 @@ Orchard always shows what an update will do and waits for you to confirm it. Fai
 
 Updates follow your configuration, including `parallel`, `auto_branch` and `checks`. To commit updates or open pull requests, use `orchard update`. The screen needs at least 60 × 10 characters, and does not work on Windows.
 
-### 7. Self-Update (`self-update`)
+### 7. Dashboard in Your Browser (`serve`)
+Show the same information on a web page:
+```bash
+orchard serve
+
+# Use another port
+orchard serve --port=9000
+```
+
+Open the address it prints, by default `http://127.0.0.1:8484`. You can sort, filter and search the projects, and open one to see its vulnerabilities and outdated packages. **Check again** looks for new projects and repeats all checks. Press `Ctrl+C` to stop.
+
+The page is read-only: it cannot update or change your projects. It is only reachable from this computer, where anyone who is logged in can open it while Orchard runs. It works on Windows too.
+
+### 8. Self-Update (`self-update`)
 If you are running the PHAR version, you can update Orchard itself to the latest release:
 ```bash
 orchard self-update

@@ -1,0 +1,252 @@
+'use strict';
+
+const SEVERITIES = ['critical', 'high', 'medium', 'low', 'unknown'];
+const MARKS = { critical: 'critical', high: 'serious', medium: 'warning', low: 'unknown', unknown: 'unknown' };
+const GIT = {
+  clean: ['good', 'clean'],
+  dirty: ['warning', 'uncommitted changes'],
+  NOT_GIT_REPO: ['critical', 'not in git'],
+};
+
+let data = null;
+let lastText = '';
+let timer = 0;
+const view = { search: '', filter: 'all', sort: 'severity', descending: true };
+
+/** Text is always set as text and never as HTML, because it comes from projects and advisories. */
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    else if (value === true) node.setAttribute(name, '');
+    else if (value !== false && value != null) node.setAttribute(name, value);
+  }
+  node.append(...children.filter((child) => child != null));
+  return node;
+}
+
+const mark = (kind, text) => el('span', { class: `mark mark-${kind}` }, text);
+const muted = (text) => el('span', { class: 'muted' }, text);
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// Blocklists such as malware are not a severity, and worse than all of them
+const severityMark = (severity) => mark(MARKS[severity] ?? 'critical', severity);
+
+const findings = (project) => project.vulnerabilities?.findings ?? [];
+const outdated = (project) => project.outdated?.packages ?? [];
+const packagesOf = (list) => new Set(list.map((finding) => finding.package)).size;
+
+/** Higher is worse. Projects that could not be checked come right after the vulnerable ones. */
+function risk(project) {
+  const worst = findings(project)[0];
+  if (worst) return (SEVERITIES.length - SEVERITIES.indexOf(worst.severity)) * 1000 + packagesOf(findings(project));
+  if (project.vulnerabilities?.error) return 1;
+  return project.vulnerabilities ? 0 : -1;
+}
+
+const SORTS = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  laravel: (a, b) => (a.laravel ?? '').localeCompare(b.laravel ?? '', undefined, { numeric: true }),
+  git: (a, b) => a.git.localeCompare(b.git),
+  outdated: (a, b) => outdated(a).length - outdated(b).length,
+  severity: (a, b) => risk(a) - risk(b),
+};
+
+const FILTERS = {
+  all: ['All projects', () => true],
+  vulnerable: ['Vulnerable', (project) => findings(project).length > 0],
+  outdated: ['Outdated', (project) => outdated(project).length > 0],
+  uncommitted: ['Uncommitted changes', (project) => project.git === 'dirty'],
+  unknown: ['Could not be checked', (project) => Boolean(project.vulnerabilities?.error || project.outdated?.error)],
+};
+
+function outdatedCell(project) {
+  if (!project.outdated) return muted('checking…');
+  if (project.outdated.error) return mark('unknown', 'unknown');
+  return outdated(project).length ? String(outdated(project).length) : muted('none');
+}
+
+function severityCell(project) {
+  if (!project.vulnerabilities) return muted('checking…');
+  if (project.vulnerabilities.error) return mark('unknown', 'unknown');
+  if (!findings(project).length) return mark('good', 'none known');
+  const worst = severityMark(findings(project)[0].severity);
+  worst.append(`, ${plural(packagesOf(findings(project)), 'package')}`);
+  return worst;
+}
+
+function tiles() {
+  const count = (name) => data.projects.filter(FILTERS[name][1]).length;
+  return el('dl', { class: 'tiles' }, ...[
+    ['Projects', data.projects.length],
+    ['With known vulnerabilities', count('vulnerable')],
+    ['With outdated packages', count('outdated')],
+    ['With uncommitted changes', count('uncommitted')],
+  ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, String(value)))));
+}
+
+function sortHeader(key, label) {
+  const active = view.sort === key;
+  const sort = () => {
+    view.descending = active ? !view.descending : key === 'outdated' || key === 'severity';
+    view.sort = key;
+    render();
+  };
+  return el(
+    'th',
+    { scope: 'col', 'aria-sort': active ? (view.descending ? 'descending' : 'ascending') : null },
+    el('button', { type: 'button', id: `sort-${key}`, onclick: sort }, label + (active ? (view.descending ? ' ↓' : ' ↑') : '')),
+  );
+}
+
+function projectRows() {
+  const search = view.search.toLowerCase();
+  const direction = view.descending ? -1 : 1;
+  const projects = data.projects
+    .filter((project) => project.name.toLowerCase().includes(search) && FILTERS[view.filter][1](project))
+    .sort((a, b) => direction * SORTS[view.sort](a, b) || SORTS.name(a, b));
+
+  if (!projects.length) {
+    return [el('tr', {}, el('td', { colspan: 5, class: 'muted' }, data.projects.length ? 'No project matches.' : 'No Laravel projects found.'))];
+  }
+
+  return projects.map((project) => el('tr', {},
+    el('td', {},
+      el('a', { class: 'project', id: `project-${project.path}`, href: '#' + encodeURIComponent(project.path) }, project.name),
+      el('div', { class: 'muted small' }, project.path)),
+    el('td', { class: 'nowrap version' }, project.laravel ?? '–'),
+    el('td', { class: 'nowrap' }, mark(...GIT[project.git])),
+    el('td', { class: 'nowrap number' }, outdatedCell(project)),
+    el('td', { class: 'nowrap number' }, severityCell(project))));
+}
+
+function listView() {
+  const body = el('tbody', {}, ...projectRows());
+  return [
+    tiles(),
+    el('div', { class: 'filters' },
+      el('input', {
+        type: 'search', id: 'search', placeholder: 'Find a project', 'aria-label': 'Find a project', value: view.search,
+        oninput: (event) => { view.search = event.target.value; body.replaceChildren(...projectRows()); },
+      }),
+      el('select', { id: 'filter', 'aria-label': 'Show', onchange: (event) => { view.filter = event.target.value; render(); } },
+        ...Object.entries(FILTERS).map(([key, [label]]) => el('option', { value: key, selected: key === view.filter }, label)))),
+    el('div', { class: 'card' }, el('table', {},
+      el('thead', {}, el('tr', {},
+        sortHeader('name', 'Project'), sortHeader('laravel', 'Laravel'), sortHeader('git', 'Git'),
+        sortHeader('outdated', 'Outdated packages'), sortHeader('severity', 'Vulnerabilities'))),
+      body)),
+  ];
+}
+
+function card(result, count, empty, table) {
+  if (!result) return el('div', { class: 'card' }, el('p', { class: 'empty' }, 'Checking…'));
+  if (result.error) return el('div', { class: 'card' }, el('pre', {}, result.error));
+  return el('div', { class: 'card' }, count ? table() : el('p', { class: 'empty' }, empty));
+}
+
+function table(columns, rows) {
+  return el('table', {},
+    el('thead', {}, el('tr', {}, ...columns.map((column) => el('th', { scope: 'col' }, column)))),
+    el('tbody', {}, ...rows.map((cells) => el('tr', {}, ...cells.map((cell) => el('td', {}, cell))))));
+}
+
+function advisory(finding) {
+  // Anything else, such as a javascript: address, is shown without a link
+  const link = /^https?:\/\//i.test(finding.link ?? '')
+    ? el('a', { href: finding.link, target: '_blank', rel: 'noopener noreferrer' }, finding.id ?? 'Details')
+    : muted(finding.id ?? '');
+  return el('div', {}, finding.title, el('div', { class: 'small' }, link));
+}
+
+function detailView(project) {
+  const abandoned = project.vulnerabilities?.abandoned ?? [];
+  const version = (text) => el('span', { class: 'version' }, text ?? '–');
+  return [
+    el('a', { href: '#', id: 'back' }, '← All projects'),
+    el('h2', {}, project.name),
+    el('div', { class: 'muted small' }, project.path),
+    el('dl', { class: 'facts' },
+      ...[['Laravel', project.laravel ?? '–'], ['PHP', project.php ?? '–'], ['Git', mark(...GIT[project.git])]]
+        .map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))),
+    el('h3', {}, 'Vulnerabilities'),
+    card(project.vulnerabilities, findings(project).length, 'No known vulnerabilities.', () => table(
+      ['Severity', 'Package', 'Problem'],
+      findings(project).map((finding) => [
+        severityMark(finding.severity),
+        el('div', {}, finding.package, el('div', { class: 'muted small version' }, finding.version ?? '')),
+        advisory(finding),
+      ]))),
+    el('h3', {}, 'Outdated packages'),
+    card(project.outdated, outdated(project).length, 'Everything is up to date.', () => table(
+      ['Package', 'Installed', 'Latest', ''],
+      outdated(project).map((item) => [
+        item.name, version(item.version), version(item.latest),
+        item.in_range ? '' : muted('outside your version constraint'),
+      ]))),
+    ...(abandoned.length ? [
+      el('h3', {}, 'Abandoned packages'),
+      el('div', { class: 'card' }, table(['Package', 'Suggested replacement'],
+        abandoned.map((item) => [item.package, item.replacement ?? muted('none')]))),
+    ] : []),
+  ];
+}
+
+function selectedProject() {
+  let path = '';
+  try { path = decodeURIComponent(location.hash.slice(1)); } catch { /* Not one of our links */ }
+  return data.projects.find((project) => project.path === path);
+}
+
+function render() {
+  if (!data) return;
+
+  const time = new Date(data.checked_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('status').textContent = data.remaining
+    ? `Checking, ${plural(data.remaining, 'check')} left…`
+    : `Checked at ${time}`;
+  document.getElementById('refresh').disabled = data.remaining > 0;
+
+  const main = document.getElementById('main');
+  const project = selectedProject();
+  const focused = main.contains(document.activeElement) ? document.activeElement : null;
+  const caret = focused?.id === 'search' ? focused.selectionStart : null;
+
+  document.title = project ? `${project.name} – Orchard` : 'Orchard';
+  main.replaceChildren(...(project ? detailView(project) : listView()));
+
+  // New results arrive while the page is in use
+  const replacement = focused?.id ? document.getElementById(focused.id) : null;
+  replacement?.focus({ preventScroll: true });
+  if (caret !== null) replacement?.setSelectionRange(caret, caret);
+}
+
+async function load() {
+  clearTimeout(timer);
+  const problem = document.getElementById('problem');
+  try {
+    const response = await fetch('/data.json');
+    if (!response.ok) throw new Error(response.statusText);
+    const text = await response.text();
+    if (text !== lastText) {
+      lastText = text;
+      data = JSON.parse(text);
+      render();
+    }
+    problem.hidden = true;
+  } catch {
+    problem.textContent = 'Orchard is not answering. Start it again with "orchard serve". Until then, this page shows the last known state.';
+    problem.hidden = false;
+  }
+  timer = setTimeout(load, data?.remaining ? 1000 : 10000);
+}
+
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+document.getElementById('refresh').addEventListener('click', async (event) => {
+  event.target.disabled = true;
+  try { await fetch('/refresh', { method: 'POST', headers: { 'X-Orchard': '1' } }); } catch { /* Shown by load() */ }
+  lastText = '';
+  await load();
+  if (!data?.remaining) event.target.disabled = false;
+});
+load();

@@ -28,8 +28,6 @@ use Symfony\Component\Console\Output\OutputInterface;
 )]
 class UiCommand extends ProjectCommand
 {
-    private const PARALLEL_CHECKS = 4;
-
     public function __construct(
         ConfigLoader $configLoader,
         private readonly ProjectScanner $projectScanner,
@@ -62,7 +60,7 @@ class UiCommand extends ProjectCommand
         (new TerminalUi(
             new Screen($output),
             new Dashboard($projects, $config->autoBranch ? $config->updateBranch() : null, $config->checks),
-            new BackgroundChecks($this->outdatedRunner, $this->auditRunner, self::PARALLEL_CHECKS, $config->timeout),
+            new BackgroundChecks($this->outdatedRunner, $this->auditRunner, BackgroundChecks::DEFAULT_PARALLEL, $config->timeout),
             $this->orchestrator,
             $this->projectScanner,
             $config->parallel,

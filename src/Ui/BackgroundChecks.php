@@ -17,6 +17,8 @@ use Symfony\Component\Process\Process;
  */
 class BackgroundChecks
 {
+    public const DEFAULT_PARALLEL = 4;
+
     /** @var list<array{Project, AuditRunner|OutdatedRunner}> */
     private array $queue = [];
 
