@@ -16,6 +16,11 @@ class OrchardException extends \RuntimeException
         return new self(sprintf('Configuration error: %s', $message));
     }
 
+    public static function pullRequestsUnavailable(): self
+    {
+        return new self('Pull requests need the GitHub CLI. Install "gh" and run "gh auth login".');
+    }
+
     public static function updateFailed(string $error): self
     {
         return new self(sprintf('Self-update failed: %s', $error));

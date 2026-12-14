@@ -20,6 +20,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Interactive Wizard** — Search and select projects, review what will happen, and retry failures.
 *   **Targeted Updates** — Update one package everywhere, or only packages with known vulnerabilities.
 *   **Checks** — Run your tests after each update, and see which projects broke.
+*   **Commits and Pull Requests** — Optionally commit each update, or open a pull request for it on GitHub.
 *   **Change Summary** — See which packages changed in each project, such as `laravel/framework v12.1.0 → v12.3.0`.
 *   **Parallel Processing** — High-speed concurrent updates powered by Symfony Process, with smart CPU-aware throttling.
 *   **Self-Update** — Keep Orchard current with a single command (`orchard self-update`).
@@ -140,11 +141,17 @@ orchard update --security
 # Run the tests of each project after updating it
 orchard update --check="php artisan test"
 
+# Commit each successful update
+orchard update --commit
+
+# Commit to a new branch, push it and open a pull request on GitHub
+orchard update --pull-request
+
 # The "Safety First" Workflow: Dry run + Auto-branch
 orchard update --auto-branch --dry-run
 ```
 
-An update changes `composer.lock`, so Orchard skips that project as `DIRTY_GIT` next time until you commit or discard the change.
+An update changes `composer.lock`, so Orchard skips that project as `DIRTY_GIT` next time until you commit or discard the change. With `--commit`, Orchard commits it for you.
 
 > **Note:** `composer update` runs the scripts and plugins of each project, with your permissions. Only update projects you trust.
 
@@ -175,6 +182,19 @@ Checks are commands that must succeed after an update, such as your tests. Use `
 
 Orchard doesn't run checks before the update, so a test that was already broken also fails the project. If your projects share a test database, use `--parallel=1` so that their tests don't disturb each other. Use `--no-checks` to ignore the configured checks once.
 
+#### Commits and pull requests
+
+Orchard only commits or pushes if you ask for it on the command line. There is no setting that turns this on permanently.
+
+`--commit` commits each successful update to the current branch, or to the update branch with `--auto-branch`. The message lists the changed packages. The commit contains only the files that changed while Composer ran, not files that your checks created. Failed updates and failed checks are never committed. Your commit hooks run as usual.
+
+`--pull-request` creates the update branch, commits, pushes the branch and opens a pull request on GitHub. It needs the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`.
+- The pull request goes to the branch you were on. Orchard never pushes to that branch, and never force-pushes.
+- A project is skipped as `UNPUSHED_BASE` if that branch has commits you haven't pushed, because the pull request would publish them too.
+- Projects that share a repository share a pull request.
+- Afterwards, Orchard returns to the branch you were on. The `vendor` directory keeps the updated packages, so run `composer install` if you want the previous ones back before merging.
+- If pushing or opening the pull request fails, the project stays on the update branch. Run the same command again that day to continue.
+
 #### Branches and failures
 
 With `--auto-branch`, a project is skipped if the branch already exists, unless that branch is checked out and clean. In that case Orchard continues on it.
@@ -202,6 +222,7 @@ On Windows, v1.1.0 cannot replace itself. Download the new version manually once
 | `DIRTY_GIT` | The repository has uncommitted changes | Commit or stash them |
 | `NOT_GIT_REPO` | The project is not in a git repository | Run `git init` and commit |
 | `BRANCH_EXISTS` | The update branch exists but is not checked out | Check it out to continue on it, or delete it |
+| `UNPUSHED_BASE` | `--pull-request` needs a checked out branch that is on the remote, without unpushed commits | Push your commits, or switch to your main branch |
 | `BRANCH_FAILED` | Git could not create the update branch | See the error shown below the project |
 | `NOT_INSTALLED` | No package given with `--package` is in `composer.lock` | Nothing |
 | `NOT_VULNERABLE` | `--security` found no known vulnerabilities | Nothing |
@@ -220,11 +241,11 @@ On Windows, v1.1.0 cannot replace itself. Download the new version manually once
 | `status` | The same, plus `composer` (the Composer version) |
 | `outdated` | List of `project`, `path`, `failed`, `error`, `packages` (as returned by `composer outdated`) |
 | `audit` | List of `project`, `path`, `failed`, `error`, `vulnerabilities` (list of `package`, `version`, `severity`, `title`, `id`, `affected_versions`, `link`), `abandoned` (list of `package`, `replacement`) |
-| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `packages`, `warning`, `changes`, `error`) |
+| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `packages`, `warning`, `commit`, `pull_request`, `changes`, `error`) |
 
 Each entry in `changes` has `name`, `from`, `to` and `direct`. `from` is `null` for added packages, and `to` is `null` for removed ones.
 
-`packages` lists what a targeted update was limited to, and is empty for full updates. `warning` names packages that are still vulnerable after `--security`.
+`packages` lists what a targeted update was limited to, and is empty for full updates. `warning` names packages that are still vulnerable after `--security`. `commit` is a short hash and `pull_request` a URL, or `null`.
 
 `git_status` is `clean`, `dirty` or `NOT_GIT_REPO`. An update's `status` is `success`, `skipped` or `failed`. Times are in seconds.
 
@@ -277,7 +298,7 @@ Orchard is built for developers who care about stability. We follow strict safet
 
 1.  **Strict Git Isolation**: If `git status` shows uncommitted changes, Orchard skips the project. No exceptions. This is checked again right before each repository is updated. Projects sharing a repository are checked together, once per run.
 2.  **No Constraint Tampering**: Orchard runs `composer update`. It **never** touches your `composer.json` version ranges.
-3.  **No Ghost Commits**: Orchard creates branches (if enabled) but **never** performs `git commit` or `git push`. You remain in control of the final merge.
+3.  **No Ghost Commits**: Orchard **never** runs `git commit` or `git push` unless you pass `--commit` or `--pull-request`. Even then, it never pushes to the branch you were on, never force-pushes and never merges. You remain in control of the final merge.
 4.  **Error Isolation**: A crash or failure in one project is isolated. Orchard continues with the rest and provides a summary report at the end.
 
 ---

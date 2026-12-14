@@ -10,6 +10,7 @@ use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 use Orchard\Exception\OrchardException;
 use Orchard\Service\ConfigLoader;
+use Orchard\Service\GitPublisher;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Prompter;
 use Orchard\Service\Reporter;
@@ -37,6 +38,7 @@ class UpdateCommand extends ProjectCommand
         Reporter $reporter,
         private readonly UpdateOrchestrator $orchestrator,
         private readonly UpdatePlanner $planner,
+        private readonly GitPublisher $publisher,
     ) {
         parent::__construct($configLoader, $scanner, $reporter);
     }
@@ -49,6 +51,8 @@ class UpdateCommand extends ProjectCommand
             ->addOption('parallel', null, InputOption::VALUE_REQUIRED, 'Run N projects in parallel (default: 2)')
             ->addOption('auto-branch', null, InputOption::VALUE_NONE, 'Create a git branch before updating')
             ->addOption('branch-prefix', null, InputOption::VALUE_REQUIRED, 'Prefix for auto-created branches')
+            ->addOption('commit', null, InputOption::VALUE_NONE, 'Commit each successful update')
+            ->addOption('pull-request', null, InputOption::VALUE_NONE, 'Commit to a new branch, push it and open a pull request on GitHub')
             ->addOption('interactive', 'i', InputOption::VALUE_NONE, 'Choose and confirm updates step by step (default in a terminal)')
             ->addOption('package', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Update only this package and its dependencies, such as laravel/framework or "filament/*"')
             ->addOption('security', null, InputOption::VALUE_NONE, 'Update only packages with known vulnerabilities')
@@ -71,11 +75,17 @@ class UpdateCommand extends ProjectCommand
         $checks     = $this->resolveChecks($input, $config);
         $parallel   = $this->resolveParallel($input, $config);
         $autoBranch = $this->resolveAutoBranch($input, $config);
+        $openPr     = (bool) $input->getOption('pull-request');
+        $commit     = $openPr || $input->getOption('commit');
         $projects   = $this->findProjects($input, $config);
 
         if ($projects === [] && !$json) {
             $output->writeln('<comment>No Laravel projects found.</comment>');
             return Command::SUCCESS;
+        }
+
+        if ($openPr && !$dryRun) {
+            $this->publisher->assertCanOpenPullRequests();
         }
 
         // A dry run is already a preview, so it only asks when told to
@@ -101,7 +111,13 @@ class UpdateCommand extends ProjectCommand
         [$projects, $packages, $excluded] = $this->plan($projects, $patterns, $security, $config->timeout);
 
         if ($preview) {
-            $results  = $this->orchestrator->run($projects, dryRun: true, autoBranchName: $autoBranch, packages: $packages);
+            $results  = $this->orchestrator->run(
+                $projects,
+                dryRun: true,
+                autoBranchName: $autoBranch,
+                packages: $packages,
+                requirePushedBase: $openPr,
+            );
             $projects = $this->updatable($results);
 
             $this->reporter->renderUpdatePreview($output, $this->sort([...$excluded, ...$results], $order), $autoBranch);
@@ -114,7 +130,13 @@ class UpdateCommand extends ProjectCommand
                 return $this->orchestrator->hasFailed($excluded) ? Command::FAILURE : Command::SUCCESS;
             }
 
-            if (!$prompter->confirm(sprintf('Update %d project(s)?', count($projects)), true)) {
+            $question = sprintf('Update %d project(s)%s?', count($projects), match (true) {
+                $openPr => ', commit and open pull requests',
+                $commit => ' and commit',
+                default => '',
+            });
+
+            if (!$prompter->confirm($question, true)) {
                 $output->writeln('<comment>Cancelled. Nothing was updated.</comment>');
                 return Command::SUCCESS;
             }
@@ -133,7 +155,7 @@ class UpdateCommand extends ProjectCommand
 
         $elapsed = 0.0;
         $update  = function (array $projects) use (
-            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, &$elapsed,
+            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, $commit, $openPr, &$elapsed,
         ): array {
             $progress = $json ? null : new UpdateProgress($output, $this->reporter);
             $start    = microtime(true);
@@ -146,11 +168,13 @@ class UpdateCommand extends ProjectCommand
                 listener: $progress,
                 packages: $packages,
                 checks: $checks,
+                trackFiles: $commit,
+                requirePushedBase: $openPr,
             );
             $elapsed += microtime(true) - $start;
             $progress?->clear();
 
-            return $results;
+            return $commit ? $this->commit($output, $results, $config->timeout, $json) : $results;
         };
 
         $results = $update($projects);
@@ -161,6 +185,10 @@ class UpdateCommand extends ProjectCommand
 
         if ($security) {
             $results = $this->verify($output, $results, $config->timeout, $json);
+        }
+
+        if ($openPr && !$dryRun) {
+            $results = $this->openPullRequests($output, $results, $config->timeout, $json);
         }
 
         $results = $this->sort([...$excluded, ...$results], $order);
@@ -184,6 +212,48 @@ class UpdateCommand extends ProjectCommand
         return !getenv('CI')
             && defined('STDIN') && stream_isatty(STDIN)
             && $output instanceof StreamOutput && stream_isatty($output->getStream());
+    }
+
+    /**
+     * @param list<UpdateResult> $results
+     * @return list<UpdateResult>
+     */
+    private function commit(OutputInterface $output, array $results, int $timeout, bool $json): array
+    {
+        foreach ($results as $index => $result) {
+            $committed = $results[$index] = $this->publisher->commit($result, $timeout);
+
+            if ($json || $committed === $result) {
+                continue;
+            }
+
+            if ($committed->commit !== null) {
+                $this->reporter->renderPublished($output, $committed, 'committed ' . $committed->commit);
+            } else {
+                $this->reporter->renderUpdateResult($output, $committed);
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param list<UpdateResult> $results
+     * @return list<UpdateResult>
+     */
+    private function openPullRequests(OutputInterface $output, array $results, int $timeout, bool $json): array
+    {
+        $published = $this->publisher->openPullRequests($results, $timeout);
+
+        foreach ($json ? [] : $published as $index => $result) {
+            if ($result->pullRequest !== null) {
+                $this->reporter->renderPublished($output, $result, $result->pullRequest);
+            } elseif ($result->status !== $results[$index]->status) {
+                $this->reporter->renderUpdateResult($output, $result);
+            }
+        }
+
+        return $published;
     }
 
     /**
@@ -406,7 +476,7 @@ class UpdateCommand extends ProjectCommand
 
     private function resolveAutoBranch(InputInterface $input, Config $config): ?string
     {
-        if (!$input->getOption('auto-branch') && !$config->autoBranch) {
+        if (!$input->getOption('auto-branch') && !$input->getOption('pull-request') && !$config->autoBranch) {
             return null;
         }
 

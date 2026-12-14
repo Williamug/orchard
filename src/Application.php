@@ -15,6 +15,7 @@ use Orchard\Service\ComposerRunner;
 use Orchard\Service\ConfigLoader;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
+use Orchard\Service\GitPublisher;
 use Orchard\Service\LaravelDetector;
 use Orchard\Service\LockFileComparer;
 use Orchard\Service\OutdatedRunner;
@@ -36,10 +37,11 @@ class Application extends SymfonyApplication
         $configLoader ??= new ConfigLoader(self::homeDirectory());
 
         $gitGuard     = new GitGuard();
+        $branches     = new GitBranchManager();
         $composer     = new ComposerRunner();
         $lockFiles    = new LockFileComparer();
         $scanner      = new ProjectScanner(new LaravelDetector(), $gitGuard);
-        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, new GitBranchManager(), $lockFiles);
+        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, $branches, $lockFiles);
         $reporter     = new Reporter();
         $auditRunner  = new AuditRunner($lockFiles);
         $planner      = new UpdatePlanner($lockFiles, $auditRunner);
@@ -47,7 +49,7 @@ class Application extends SymfonyApplication
         $this->addCommands([
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
-            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner),
+            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches)),
             new OutdatedCommand($configLoader, $scanner, $reporter, new OutdatedRunner()),
             new AuditCommand($configLoader, $scanner, $reporter, $auditRunner),
             new SelfUpdateCommand(new SelfUpdater()),

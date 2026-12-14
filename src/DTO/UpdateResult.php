@@ -24,6 +24,12 @@ final readonly class UpdateResult
         public array $packages = [],
         /** Problem that remains after a successful update */
         public ?string $warning = null,
+        /** @var list<string> Files that Composer changed, relative to the repository root. Only known when committing. */
+        public array $files = [],
+        /** Short hash of the commit with the update */
+        public ?string $commit = null,
+        /** URL of the pull request with the update */
+        public ?string $pullRequest = null,
     ) {}
 
     /**
