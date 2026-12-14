@@ -11,6 +11,7 @@ const GIT = {
 let data = null;
 let lastText = '';
 let timer = 0;
+let refreshing = false;
 const view = { search: '', filter: 'all', sort: 'severity', descending: true };
 
 /** Text is always set as text and never as HTML, because it comes from projects and advisories. */
@@ -107,7 +108,7 @@ function projectRows() {
     .sort((a, b) => direction * SORTS[view.sort](a, b) || SORTS.name(a, b));
 
   if (!projects.length) {
-    return [el('tr', {}, el('td', { colspan: 5, class: 'muted' }, data.projects.length ? 'No project matches.' : 'No Laravel projects found.'))];
+    return [el('tr', {}, el('td', { colspan: 5, class: 'muted' }, 'No project matches.'))];
   }
 
   return projects.map((project) => el('tr', {},
@@ -120,7 +121,21 @@ function projectRows() {
     el('td', { class: 'nowrap number' }, severityCell(project))));
 }
 
+function nothingFound() {
+  return el('div', { class: 'card notice' },
+    el('h2', {}, 'No Laravel projects found'),
+    el('p', {}, data.recursive
+      ? 'Orchard looked in this folder and everything below it:'
+      : 'Orchard looked in this folder and the folders directly inside it:'),
+    el('pre', {}, data.path),
+    el('p', {}, 'If your projects are somewhere else, stop Orchard with Ctrl+C and start it with their folder:'),
+    el('pre', {}, 'orchard serve --path=path/to/your/projects'),
+    data.recursive ? null : el('p', { class: 'muted' }, 'Add --recursive if they are deeper inside it.'));
+}
+
 function listView() {
+  if (!data.projects.length) return [nothingFound()];
+
   const body = el('tbody', {}, ...projectRows());
   return [
     tiles(),
@@ -201,11 +216,11 @@ function selectedProject() {
 function render() {
   if (!data) return;
 
-  const time = new Date(data.checked_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = new Date(data.checked_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   document.getElementById('status').textContent = data.remaining
     ? `Checking, ${plural(data.remaining, 'check')} left…`
     : `Checked at ${time}`;
-  document.getElementById('refresh').disabled = data.remaining > 0;
+  renderButton();
 
   const main = document.getElementById('main');
   const project = selectedProject();
@@ -219,6 +234,13 @@ function render() {
   const replacement = focused?.id ? document.getElementById(focused.id) : null;
   replacement?.focus({ preventScroll: true });
   if (caret !== null) replacement?.setSelectionRange(caret, caret);
+}
+
+function renderButton() {
+  const busy = refreshing || data?.remaining > 0;
+  const button = document.getElementById('refresh');
+  button.disabled = busy;
+  button.textContent = busy ? 'Checking…' : 'Check again';
 }
 
 async function load() {
@@ -242,11 +264,19 @@ async function load() {
 }
 
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
-document.getElementById('refresh').addEventListener('click', async (event) => {
-  event.target.disabled = true;
+document.getElementById('refresh').addEventListener('click', async () => {
+  refreshing = true;
+  renderButton();
+  // Can be over in an instant, which would look as if nothing had happened
+  const visible = new Promise((resolve) => { setTimeout(resolve, 500); });
   try { await fetch('/refresh', { method: 'POST', headers: { 'X-Orchard': '1' } }); } catch { /* Shown by load() */ }
-  lastText = '';
   await load();
-  if (!data?.remaining) event.target.disabled = false;
+  await visible;
+  refreshing = false;
+  renderButton();
 });
+
+const theme = document.getElementById('theme');
+theme.value = savedTheme();
+theme.addEventListener('change', () => saveTheme(theme.value));
 load();
