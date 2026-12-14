@@ -22,6 +22,7 @@ use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
 use Orchard\Service\SelfUpdater;
 use Orchard\Service\UpdateOrchestrator;
+use Orchard\Service\UpdatePlanner;
 use Symfony\Component\Console\Application as SymfonyApplication;
 
 class Application extends SymfonyApplication
@@ -40,13 +41,15 @@ class Application extends SymfonyApplication
         $scanner      = new ProjectScanner(new LaravelDetector(), $gitGuard);
         $orchestrator = new UpdateOrchestrator($gitGuard, $composer, new GitBranchManager(), $lockFiles);
         $reporter     = new Reporter();
+        $auditRunner  = new AuditRunner($lockFiles);
+        $planner      = new UpdatePlanner($lockFiles, $auditRunner);
 
         $this->addCommands([
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
-            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator),
+            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner),
             new OutdatedCommand($configLoader, $scanner, $reporter, new OutdatedRunner()),
-            new AuditCommand($configLoader, $scanner, $reporter, new AuditRunner($lockFiles)),
+            new AuditCommand($configLoader, $scanner, $reporter, $auditRunner),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);
     }

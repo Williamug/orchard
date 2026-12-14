@@ -56,9 +56,19 @@ class Reporter
         $output->writeln('');
 
         foreach ($preview as $result) {
-            $output->writeln($result->reason === UpdateResult::DRY_RUN
-                ? sprintf('  <info>→</info> <options=bold>%s</> will be updated', $result->project->name)
-                : sprintf('  <comment>%s</comment> <options=bold>%s</> will be skipped (%s)', self::ICON_SKIPPED, $result->project->name, $result->reason));
+            if ($result->reason !== UpdateResult::DRY_RUN) {
+                $output->writeln(sprintf(
+                    '  <comment>%s</comment> <options=bold>%s</> will be skipped (%s)',
+                    self::ICON_SKIPPED,
+                    $result->project->name,
+                    $result->reason,
+                ));
+                $this->renderErrorDetail($output, $result->errorDetail());
+                continue;
+            }
+
+            $output->writeln(sprintf('  <info>→</info> <options=bold>%s</> will be updated', $result->project->name));
+            $this->renderTargets($output, $result);
         }
 
         if ($branch !== null) {
@@ -86,8 +96,22 @@ class Reporter
             $output->writeln(sprintf('      <comment>on branch %s</comment>', $result->branch));
         }
 
+        if ($result->reason === UpdateResult::DRY_RUN) {
+            $this->renderTargets($output, $result);
+        }
+
         $this->renderPackageChanges($output, $result);
         $this->renderErrorDetail($output, $result->errorDetail());
+    }
+
+    public function renderUpdateWarning(OutputInterface $output, UpdateResult $result): void
+    {
+        $output->writeln(sprintf(
+            '  <comment>%s</comment> <options=bold>%s</> — %s',
+            self::ICON_SKIPPED,
+            $result->project->name,
+            OutputFormatter::escape((string) $result->warning),
+        ));
     }
 
     /**
@@ -134,6 +158,8 @@ class Reporter
                 'reason'   => $r->reason,
                 'duration' => round($r->duration, 2),
                 'branch'   => $r->branch,
+                'packages' => $r->packages,
+                'warning'  => $r->warning,
                 'changes'  => array_map(static fn (PackageChange $c) => [
                     'name'   => $c->name,
                     'from'   => $c->from,
@@ -442,6 +468,13 @@ class Reporter
                 '      <fg=gray>%d more, equally or less severe, use -v to list them</>',
                 count($findings) - count($visible),
             ));
+        }
+    }
+
+    private function renderTargets(OutputInterface $output, UpdateResult $result): void
+    {
+        if ($result->packages !== []) {
+            $output->writeln(sprintf('      <fg=gray>%s</>', implode(', ', $result->packages)));
         }
     }
 

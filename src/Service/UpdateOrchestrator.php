@@ -36,7 +36,9 @@ class UpdateOrchestrator
      * Results are returned in the same order as $projects.
      *
      * @param list<Project> $projects
-     * @param int           $timeout Seconds allowed per project, or 0 for no limit
+     * @param int           $timeout Seconds allowed per update and per check, or 0 for no limit
+     * @param array<string, list<string>> $packages Packages to update by project path. Other projects are updated fully.
+     * @param list<string>  $checks Shell commands that must succeed after an update that changed something
      * @return list<UpdateResult>
      */
     public function run(
@@ -46,6 +48,8 @@ class UpdateOrchestrator
         ?string $autoBranchName = null,
         int $timeout = 0,
         ?UpdateListener $listener = null,
+        array $packages = [],
+        array $checks = [],
     ): array {
         $parallel = max(1, min($parallel, $this->getMaxParallel()));
 
@@ -62,28 +66,32 @@ class UpdateOrchestrator
                 unset($queue[$index]);
 
                 $before  = $this->lockFiles->snapshot($project->path);
-                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $repoBlock);
+                $targets = $packages[$project->path] ?? [];
+                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $repoBlock);
 
                 if ($started instanceof UpdateResult) {
-                    $results[$index] = $started;
-                    $listener?->finished($started);
+                    $results[$index] = $started->with(packages: $targets);
+                    $listener?->finished($results[$index]);
                 } else {
                     $running[$index] = [
-                        'project' => $project,
-                        'process' => $started,
-                        'start'   => microtime(true),
-                        'before'  => $before,
+                        'project'  => $project,
+                        'process'  => $started,
+                        'start'    => microtime(true),
+                        'before'   => $before,
+                        'packages' => $targets,
+                        'check'    => null,
+                        'checks'   => $checks,
                     ];
                 }
             }
 
-            foreach ($running as $index => $job) {
-                $result = $this->poll($job['project'], $job['process'], $job['start'], $autoBranchName, $job['before']);
+            foreach (array_keys($running) as $index) {
+                $result = $this->poll($running[$index], $autoBranchName, $timeout);
 
                 if ($result !== null) {
-                    $results[$index] = $result;
+                    $results[$index] = $result->with(packages: $running[$index]['packages']);
                     unset($running[$index]);
-                    $listener?->finished($result);
+                    $listener?->finished($results[$index]);
                 }
             }
 
@@ -130,6 +138,7 @@ class UpdateOrchestrator
     /**
      * Start updating a project, or return its result if there is nothing to run.
      *
+     * @param list<string> $packages
      * @param array<string, array{status: UpdateStatus, reason: string, error: string}|null> $repoBlock
      */
     private function start(
@@ -137,6 +146,7 @@ class UpdateOrchestrator
         bool $dryRun,
         ?string $autoBranchName,
         int $timeout,
+        array $packages,
         array &$repoBlock,
     ): Process|UpdateResult {
         $branch = null;
@@ -167,7 +177,7 @@ class UpdateOrchestrator
             }
 
             $branch  = $autoBranchName;
-            $process = $this->composerRunner->createUpdateProcess($project->path, $timeout);
+            $process = $this->composerRunner->createUpdateProcess($project->path, $timeout, $packages);
             $process->start();
 
             return $process;
@@ -223,57 +233,87 @@ class UpdateOrchestrator
     }
 
     /**
-     * @param array<int, array{project: Project, process: Process, start: float, before: array<string, string>}> $running
+     * @param array<int, array{project: Project, process: Process, start: float, check: ?string, ...}> $running
      * @return list<RunningUpdate>
      */
     private function describeRunning(array $running): array
     {
         return array_values(array_map(static function (array $job): RunningUpdate {
             // Composer reports what it is doing on stderr
-            $lines = explode("\n", trim($job['process']->getErrorOutput()));
+            $lines    = explode("\n", trim($job['process']->getErrorOutput()));
+            $activity = $job['check'] !== null ? 'Checking: ' . $job['check'] : trim(end($lines));
 
-            return new RunningUpdate($job['project'], microtime(true) - $job['start'], trim(end($lines)));
+            return new RunningUpdate($job['project'], microtime(true) - $job['start'], $activity);
         }, $running));
     }
 
     /**
      * Return the result of a running update, or null if it has not finished.
      *
-     * @param array<string, string> $before Package versions before the update
+     * After a successful update that changed something, this starts the checks one by one.
+     *
+     * @param array{
+     *     project: Project, process: Process, start: float, before: array<string, string>,
+     *     packages: list<string>, check: ?string, checks: list<string>
+     * } $job
      */
-    private function poll(Project $project, Process $process, float $start, ?string $branch, array $before): ?UpdateResult
+    private function poll(array &$job, ?string $branch, int $timeout): ?UpdateResult
     {
+        $project = $job['project'];
+        $process = $job['process'];
+        $check   = $job['check'];
+
         try {
             $process->checkTimeout();
 
             if ($process->isRunning()) {
                 return null;
             }
+
+            $failure = match (true) {
+                $process->isSuccessful() => null,
+                $check !== null          => 'Check failed: ' . $check,
+                default                  => sprintf('Composer exited with code %d', $process->getExitCode() ?? 1),
+            };
         } catch (ProcessTimedOutException $e) {
-            return UpdateResult::failed(
-                $project,
-                sprintf('Timed out after %ds', (int) $e->getExceededTimeout()),
-                microtime(true) - $start,
-                $process->getOutput(),
-                $process->getErrorOutput(),
-                $branch,
-                $this->lockFiles->changesSince($before, $project->path),
-            );
+            $seconds = (int) $e->getExceededTimeout();
+            $failure = $check !== null
+                ? sprintf('Check timed out after %ds: %s', $seconds, $check)
+                : sprintf('Timed out after %ds', $seconds);
         }
 
-        $duration = microtime(true) - $start;
-        $changes  = $this->lockFiles->changesSince($before, $project->path);
+        $changes = $this->lockFiles->changesSince($job['before'], $project->path);
+        $output  = $process->getOutput();
+        $error   = $process->getErrorOutput();
 
-        if ($process->isSuccessful()) {
-            return UpdateResult::success($project, $duration, $process->getOutput(), $branch, $changes);
+        if ($failure === null) {
+            $next = $changes !== [] ? array_shift($job['checks']) : null;
+
+            if ($next === null) {
+                return UpdateResult::success($project, microtime(true) - $job['start'], $output, $branch, $changes);
+            }
+
+            try {
+                $job['check']   = $next;
+                $job['process'] = Process::fromShellCommandline($next, $project->path, timeout: $timeout ?: null);
+                $job['process']->start();
+
+                return null;
+            } catch (ProcessException $e) {
+                $failure = 'Check failed: ' . $next;
+                $error   = $e->getMessage();
+            }
+        } elseif ($check !== null) {
+            // Test runners report failures on stdout, so end with that
+            $error = trim($error . "\n" . $output);
         }
 
         return UpdateResult::failed(
             $project,
-            sprintf('Composer exited with code %d', $process->getExitCode() ?? 1),
-            $duration,
-            $process->getOutput(),
-            $process->getErrorOutput(),
+            $failure,
+            microtime(true) - $job['start'],
+            $output,
+            $error,
             $branch,
             $changes,
         );

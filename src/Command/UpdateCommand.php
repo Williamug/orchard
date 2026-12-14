@@ -16,12 +16,14 @@ use Orchard\Service\Reporter;
 use Orchard\Service\TerminalPrompter;
 use Orchard\Service\TextPrompter;
 use Orchard\Service\UpdateOrchestrator;
+use Orchard\Service\UpdatePlanner;
 use Orchard\Service\UpdateProgress;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Output\StreamOutput;
 
 #[AsCommand(
     name: 'update',
@@ -34,6 +36,7 @@ class UpdateCommand extends ProjectCommand
         ProjectScanner $scanner,
         Reporter $reporter,
         private readonly UpdateOrchestrator $orchestrator,
+        private readonly UpdatePlanner $planner,
     ) {
         parent::__construct($configLoader, $scanner, $reporter);
     }
@@ -46,7 +49,11 @@ class UpdateCommand extends ProjectCommand
             ->addOption('parallel', null, InputOption::VALUE_REQUIRED, 'Run N projects in parallel (default: 2)')
             ->addOption('auto-branch', null, InputOption::VALUE_NONE, 'Create a git branch before updating')
             ->addOption('branch-prefix', null, InputOption::VALUE_REQUIRED, 'Prefix for auto-created branches')
-            ->addOption('interactive', 'i', InputOption::VALUE_NONE, 'Select projects interactively')
+            ->addOption('interactive', 'i', InputOption::VALUE_NONE, 'Choose and confirm updates step by step (default in a terminal)')
+            ->addOption('package', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Update only this package and its dependencies, such as laravel/framework or "filament/*"')
+            ->addOption('security', null, InputOption::VALUE_NONE, 'Update only packages with known vulnerabilities')
+            ->addOption('check', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Command that must succeed after each update, such as "php artisan test" (overrides config)')
+            ->addOption('no-checks', null, InputOption::VALUE_NONE, 'Do not run the configured checks')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Simulate updates without running composer');
     }
 
@@ -59,6 +66,9 @@ class UpdateCommand extends ProjectCommand
         }
 
         $dryRun     = (bool) $input->getOption('dry-run');
+        $security   = (bool) $input->getOption('security');
+        $patterns   = $this->resolvePackages($input);
+        $checks     = $this->resolveChecks($input, $config);
         $parallel   = $this->resolveParallel($input, $config);
         $autoBranch = $this->resolveAutoBranch($input, $config);
         $projects   = $this->findProjects($input, $config);
@@ -68,8 +78,9 @@ class UpdateCommand extends ProjectCommand
             return Command::SUCCESS;
         }
 
-        $skipped  = [];
-        $prompter = $interactive ? $this->createPrompter($input, $output) : null;
+        // A dry run is already a preview, so it only asks when told to
+        $interactive = $interactive || (!$json && !$dryRun && $input->isInteractive() && $this->isTerminal($output));
+        $prompter    = $interactive ? $this->createPrompter($input, $output) : null;
 
         if ($prompter !== null) {
             $projects = $prompter->selectProjects($projects);
@@ -78,34 +89,52 @@ class UpdateCommand extends ProjectCommand
                 $output->writeln('<comment>No projects selected. Aborting.</comment>');
                 return Command::SUCCESS;
             }
+        }
 
-            if (!$dryRun) {
-                $preview  = $this->orchestrator->run($projects, dryRun: true, autoBranchName: $autoBranch);
-                $projects = $this->updatable($preview);
-                $skipped  = array_filter($preview, static fn (UpdateResult $r) => $r->reason !== UpdateResult::DRY_RUN);
+        if ($security && !$json) {
+            $output->writeln(sprintf('<comment>Checking %d project(s) for known vulnerabilities…</comment>', count($projects)));
+        }
 
-                $this->reporter->renderUpdatePreview($output, $preview, $autoBranch);
+        $order   = array_flip(array_column($projects, 'path'));
+        $preview = $prompter !== null && !$dryRun;
 
-                if ($projects === []) {
-                    $output->writeln('<comment>Nothing to update.</comment>');
-                    return Command::SUCCESS;
-                }
+        [$projects, $packages, $excluded] = $this->plan($projects, $patterns, $security, $config->timeout);
 
-                if (!$prompter->confirm(sprintf('Update %d project(s)?', count($projects)), true)) {
-                    $output->writeln('<comment>Cancelled. Nothing was updated.</comment>');
-                    return Command::SUCCESS;
-                }
+        if ($preview) {
+            $results  = $this->orchestrator->run($projects, dryRun: true, autoBranchName: $autoBranch, packages: $packages);
+            $projects = $this->updatable($results);
 
-                $output->writeln('');
+            $this->reporter->renderUpdatePreview($output, $this->sort([...$excluded, ...$results], $order), $autoBranch);
+
+            $blocked  = array_filter($results, static fn (UpdateResult $r) => $r->reason !== UpdateResult::DRY_RUN);
+            $excluded = [...$excluded, ...$blocked];
+
+            if ($projects === []) {
+                $output->writeln('<comment>Nothing to update.</comment>');
+                return $this->orchestrator->hasFailed($excluded) ? Command::FAILURE : Command::SUCCESS;
             }
+
+            if (!$prompter->confirm(sprintf('Update %d project(s)?', count($projects)), true)) {
+                $output->writeln('<comment>Cancelled. Nothing was updated.</comment>');
+                return Command::SUCCESS;
+            }
+
+            $output->writeln('');
         }
 
         if (!$json) {
             $this->renderHeader($output, count($projects), $dryRun, $parallel, $autoBranch);
+
+            // The preview has already shown these
+            foreach ($preview ? [] : $excluded as $result) {
+                $this->reporter->renderUpdateResult($output, $result);
+            }
         }
 
         $elapsed = 0.0;
-        $update  = function (array $projects) use ($output, $json, $dryRun, $parallel, $autoBranch, $config, &$elapsed): array {
+        $update  = function (array $projects) use (
+            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, &$elapsed,
+        ): array {
             $progress = $json ? null : new UpdateProgress($output, $this->reporter);
             $start    = microtime(true);
             $results  = $this->orchestrator->run(
@@ -115,6 +144,8 @@ class UpdateCommand extends ProjectCommand
                 autoBranchName: $autoBranch,
                 timeout: $config->timeout,
                 listener: $progress,
+                packages: $packages,
+                checks: $checks,
             );
             $elapsed += microtime(true) - $start;
             $progress?->clear();
@@ -125,8 +156,14 @@ class UpdateCommand extends ProjectCommand
         $results = $update($projects);
 
         if ($prompter !== null) {
-            $results = [...$skipped, ...$this->retryFailed($prompter, $output, $results, $autoBranch, $update)];
+            $results = $this->retryFailed($prompter, $output, $results, $autoBranch, $update);
         }
+
+        if ($security) {
+            $results = $this->verify($output, $results, $config->timeout, $json);
+        }
+
+        $results = $this->sort([...$excluded, ...$results], $order);
 
         if ($json) {
             $this->reporter->renderUpdateJson($output, $results, $elapsed);
@@ -134,7 +171,88 @@ class UpdateCommand extends ProjectCommand
             $this->reporter->renderUpdateSummary($output, $results, $elapsed);
         }
 
-        return $this->orchestrator->hasFailed($results) ? Command::FAILURE : Command::SUCCESS;
+        $hasWarnings = array_filter(array_column($results, 'warning')) !== [];
+
+        return $hasWarnings || $this->orchestrator->hasFailed($results) ? Command::FAILURE : Command::SUCCESS;
+    }
+
+    /**
+     * Whether someone is there to answer. CI can provide a terminal too, but nobody is watching it.
+     */
+    private function isTerminal(OutputInterface $output): bool
+    {
+        return !getenv('CI')
+            && defined('STDIN') && stream_isatty(STDIN)
+            && $output instanceof StreamOutput && stream_isatty($output->getStream());
+    }
+
+    /**
+     * Look for vulnerabilities that a security update could not fix.
+     *
+     * @param list<UpdateResult> $results
+     * @return list<UpdateResult>
+     */
+    private function verify(OutputInterface $output, array $results, int $timeout, bool $json): array
+    {
+        foreach ($results as $index => $result) {
+            if ($result->status !== UpdateStatus::SUCCESS) {
+                continue;
+            }
+
+            $results[$index] = $this->planner->verify($result, $timeout);
+
+            if ($results[$index]->warning !== null && !$json) {
+                $this->reporter->renderUpdateWarning($output, $results[$index]);
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * Work out what a targeted update applies to. Without a target, every project is updated fully.
+     *
+     * @param list<Project> $projects
+     * @param list<string>  $patterns
+     * @return array{list<Project>, array<string, list<string>>, list<UpdateResult>}
+     *     Projects to update, their packages by project path, and the results of the other projects
+     */
+    private function plan(array $projects, array $patterns, bool $security, int $timeout): array
+    {
+        if (!$security && $patterns === []) {
+            return [$projects, [], []];
+        }
+
+        $included = [];
+        $packages = [];
+        $excluded = [];
+
+        foreach ($projects as $project) {
+            $plan = $security
+                ? $this->planner->vulnerable($project, $timeout)
+                : $this->planner->matching($project, $patterns);
+
+            if ($plan instanceof UpdateResult) {
+                $excluded[] = $plan;
+            } else {
+                $included[]               = $project;
+                $packages[$project->path] = $plan;
+            }
+        }
+
+        return [$included, $packages, $excluded];
+    }
+
+    /**
+     * @param list<UpdateResult> $results
+     * @param array<string, int> $order Position by project path
+     * @return list<UpdateResult>
+     */
+    private function sort(array $results, array $order): array
+    {
+        usort($results, static fn (UpdateResult $a, UpdateResult $b) => $order[$a->project->path] <=> $order[$b->project->path]);
+
+        return $results;
     }
 
     private function createPrompter(InputInterface $input, OutputInterface $output): Prompter
@@ -228,6 +346,47 @@ class UpdateCommand extends ProjectCommand
             array_filter($preview, static fn (UpdateResult $r) => $r->reason === UpdateResult::DRY_RUN),
             'project',
         );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function resolvePackages(InputInterface $input): array
+    {
+        $packages = $input->getOption('package');
+
+        if ($packages !== [] && $input->getOption('security')) {
+            throw OrchardException::invalidConfig('--package cannot be combined with --security');
+        }
+
+        foreach ($packages as $package) {
+            // Also keeps version constraints and options from reaching Composer
+            if (preg_match('~^[a-z0-9*][a-z0-9_.*-]*/[a-z0-9_.*-]+$~iD', $package) !== 1) {
+                throw OrchardException::invalidConfig(sprintf('--package must be a name like vendor/package, got "%s"', $package));
+            }
+        }
+
+        return $packages;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function resolveChecks(InputInterface $input, Config $config): array
+    {
+        $checks = $input->getOption('check');
+
+        if ($input->getOption('no-checks')) {
+            return $checks === []
+                ? []
+                : throw OrchardException::invalidConfig('--check cannot be combined with --no-checks');
+        }
+
+        if (in_array('', array_map('trim', $checks), true)) {
+            throw OrchardException::invalidConfig('--check must be a command');
+        }
+
+        return $checks !== [] ? $checks : $config->checks;
     }
 
     private function resolveParallel(InputInterface $input, Config $config): int

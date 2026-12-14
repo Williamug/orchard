@@ -16,13 +16,16 @@ class ComposerRunner
     /**
      * Build the update process without starting it, so the caller controls scheduling.
      *
-     * @param int $timeout Seconds, or 0 for no limit
+     * @param int          $timeout  Seconds, or 0 for no limit
+     * @param list<string> $packages Packages to update, or none for all
      */
-    public function createUpdateProcess(string $path, int $timeout = 0): Process
+    public function createUpdateProcess(string $path, int $timeout = 0, array $packages = []): Process
     {
         return new Process(
-            command: self::UPDATE_COMMAND,
+            command: [...self::UPDATE_COMMAND, ...$packages],
             cwd: $path,
+            // Leaves shared dependencies alone where possible. Composer before 2.7 ignores it.
+            env: $packages !== [] ? ['COMPOSER_MINIMAL_CHANGES' => '1'] : null,
             timeout: $timeout > 0 ? $timeout : null,
         );
     }

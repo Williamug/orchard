@@ -18,6 +18,8 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Git Guard** — Built-in safety enforcement. Orchard **refuses** to update any project with uncommitted git changes, ensuring you never lose local work.
 *   **Auto-Branching** — Automatically create dated Git branches (e.g., `chore/orchard-update-2026-02-19`) before running updates, following best-practice deployment workflows.
 *   **Interactive Wizard** — Search and select projects, review what will happen, and retry failures.
+*   **Targeted Updates** — Update one package everywhere, or only packages with known vulnerabilities.
+*   **Checks** — Run your tests after each update, and see which projects broke.
 *   **Change Summary** — See which packages changed in each project, such as `laravel/framework v12.1.0 → v12.3.0`.
 *   **Parallel Processing** — High-speed concurrent updates powered by Symfony Process, with smart CPU-aware throttling.
 *   **Self-Update** — Keep Orchard current with a single command (`orchard self-update`).
@@ -120,11 +122,23 @@ Packages that Composer lists as malware are reported too. Abandoned packages are
 ### 5. Bulk Maintenance (`update`)
 The core of Orchard. Safely run `composer update` across your fleet.
 ```bash
-# Update all clean projects in parallel
+# Update up to four projects at once
 orchard update --parallel=4
 
-# 🧙 Interactive Mode: Pick projects from a list
-orchard update --interactive
+# 🧙 Guided mode, the default in a terminal: pick projects, review, confirm
+orchard update
+
+# Update everything without questions
+orchard update --no-interaction
+
+# Update one package and its dependencies, where it is installed
+orchard update --package=laravel/framework
+
+# Update only packages with known vulnerabilities
+orchard update --security
+
+# Run the tests of each project after updating it
+orchard update --check="php artisan test"
 
 # The "Safety First" Workflow: Dry run + Auto-branch
 orchard update --auto-branch --dry-run
@@ -138,12 +152,30 @@ While updates run, Orchard shows what each project is doing. Results appear as s
 
 A dry run never modifies your projects: it runs no `composer update` and creates no branches.
 
-Interactive mode takes you through an update step by step:
+#### Guided mode
+
+In a terminal, `orchard update` takes you through an update step by step:
 1. **Select** projects from a list. Type to search, press space to select, and Ctrl+A to select everything listed.
 2. **Review** what will be updated, what will be skipped and why, then confirm.
 3. **Retry** failed updates at the end, for example after a network problem. If a failed update left changes behind, look at those first.
 
+Orchard asks nothing with `--no-interaction` (`-n`), `--json` or `--dry-run`, when its input or output is not a terminal, or when the `CI` environment variable is set. Use `-n` in scripts that you start from a terminal. Use `--interactive` (`-i`) to choose projects for a dry run, or to pipe in answers.
+
 On Windows, or when answers are piped in, the questions are plain text. Answer with project names or numbers separated by commas. If several projects share a name, use their numbers.
+
+#### Targeted updates
+
+`--package` can be repeated, and accepts `*`, as in `--package="filament/*"`. Dependencies of the package are updated too if it needs that. Projects without the package are skipped.
+
+`--security` runs `composer audit` in each project and updates the affected packages. Afterwards it checks again: if your version constraints rule out a fix, Orchard names the packages that are still vulnerable and exits with `1`.
+
+#### Checks
+
+Checks are commands that must succeed after an update, such as your tests. Use `--check`, which can be repeated, or the `checks` setting. They run in the project directory, in order, and stop at the first failure. If one fails, the project is marked as failed and left as it is, so you can see what broke. Checks don't run if the update changed no packages.
+
+Orchard doesn't run checks before the update, so a test that was already broken also fails the project. If your projects share a test database, use `--parallel=1` so that their tests don't disturb each other. Use `--no-checks` to ignore the configured checks once.
+
+#### Branches and failures
 
 With `--auto-branch`, a project is skipped if the branch already exists, unless that branch is checked out and clean. In that case Orchard continues on it.
 
@@ -171,6 +203,9 @@ On Windows, v1.1.0 cannot replace itself. Download the new version manually once
 | `NOT_GIT_REPO` | The project is not in a git repository | Run `git init` and commit |
 | `BRANCH_EXISTS` | The update branch exists but is not checked out | Check it out to continue on it, or delete it |
 | `BRANCH_FAILED` | Git could not create the update branch | See the error shown below the project |
+| `NOT_INSTALLED` | No package given with `--package` is in `composer.lock` | Nothing |
+| `NOT_VULNERABLE` | `--security` found no known vulnerabilities | Nothing |
+| `AUDIT_FAILED` | `--security` could not check the project | See the error shown below the project |
 | `DRY_RUN` | The project would be updated | Run again without `--dry-run` |
 
 ---
@@ -185,9 +220,11 @@ On Windows, v1.1.0 cannot replace itself. Download the new version manually once
 | `status` | The same, plus `composer` (the Composer version) |
 | `outdated` | List of `project`, `path`, `failed`, `error`, `packages` (as returned by `composer outdated`) |
 | `audit` | List of `project`, `path`, `failed`, `error`, `vulnerabilities` (list of `package`, `version`, `severity`, `title`, `id`, `affected_versions`, `link`), `abandoned` (list of `package`, `replacement`) |
-| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `changes`, `error`) |
+| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `packages`, `warning`, `changes`, `error`) |
 
 Each entry in `changes` has `name`, `from`, `to` and `direct`. `from` is `null` for added packages, and `to` is `null` for removed ones.
+
+`packages` lists what a targeted update was limited to, and is empty for full updates. `warning` names packages that are still vulnerable after `--security`.
 
 `git_status` is `clean`, `dirty` or `NOT_GIT_REPO`. An update's `status` is `success`, `skipped` or `failed`. Times are in seconds.
 
@@ -207,7 +244,8 @@ Set persistent defaults by creating a `~/.orchard.json` file. This is ideal for 
   "exclude": ["abandoned-project", "experimental-v3"],
   "auto_branch": false,
   "branch_prefix": "chore/deps-update",
-  "timeout": 300
+  "timeout": 300,
+  "checks": ["php artisan test"]
 }
 ```
 
@@ -219,7 +257,8 @@ Set persistent defaults by creating a `~/.orchard.json` file. This is ideal for 
 | `exclude` | Directory names of projects to ignore | `[]` |
 | `auto_branch` | Create an update branch before each update | `false` |
 | `branch_prefix` | Start of the branch name. The date is appended | `chore/orchard-update` |
-| `timeout` | Seconds allowed per project in `update`, `outdated` and `audit`. `0` means no limit | `0` |
+| `timeout` | Seconds allowed for each Composer command and each check. `0` means no limit | `0` |
+| `checks` | Commands that must succeed after each update | `[]` |
 
 **Resolution Priority:**
 1.  Explicit CLI Flags (e.g., `--parallel=10`)
@@ -248,7 +287,7 @@ Orchard is built for developers who care about stability. We follow strict safet
 | Code | Meaning |
 | :--- | :--- |
 | `0` | **Success** — Nothing failed. Projects may have been skipped. |
-| `1` | **Warning** — An update failed, `audit` found vulnerabilities or could not check a project, or `self-update` failed. |
+| `1` | **Warning** — An update or check failed, vulnerabilities remain after `update --security`, `audit` found vulnerabilities or could not check a project, or `self-update` failed. |
 | `2` | **Error** — Invalid configuration, path or combination of options. |
 
 ---
