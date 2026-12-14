@@ -16,9 +16,11 @@ final readonly class Config
         public bool $recursive = false,
         /** @var list<string> */
         public array $exclude = [],
-        /** Seconds allowed per Composer process, 0 for no limit */
+        /** Seconds allowed per Composer process or check, 0 for no limit */
         public int $timeout = 0,
         public bool $autoBranch = false,
         public string $branchPrefix = 'chore/orchard-update',
+        /** @var list<string> Shell commands to run in each updated project */
+        public array $checks = [],
     ) {}
 }

@@ -29,6 +29,8 @@ class UpdateOrchestratorTest extends TestCase
 
     private const BRANCH = 'chore/orchard-update-2026-02-19';
 
+    private const CHANGE_LOCK = 'file_put_contents("composer.lock", json_encode(["packages" => [["name" => "acme/new", "version" => "1.0"]]]));';
+
     private string $tmpDir;
     private UpdateOrchestrator $orchestrator;
 
@@ -38,15 +40,19 @@ class UpdateOrchestratorTest extends TestCase
     /** @var list<string> Names of the projects composer was prepared for */
     private array $updated = [];
 
+    /** @var array<string, list<string>> Packages composer was limited to, by project name */
+    private array $packages = [];
+
     protected function setUp(): void
     {
         $this->tmpDir = sys_get_temp_dir() . '/orchard_update_' . uniqid();
         mkdir($this->tmpDir, 0755, true);
 
         $composer = $this->createStub(ComposerRunner::class);
-        $composer->method('createUpdateProcess')->willReturnCallback(function (string $path, int $timeout): Process {
-            $name            = basename($path);
-            $this->updated[] = $name;
+        $composer->method('createUpdateProcess')->willReturnCallback(function (string $path, int $timeout, array $packages): Process {
+            $name                  = basename($path);
+            $this->packages[$name] = $packages;
+            $this->updated[]       = $name;
 
             return new Process([PHP_BINARY, '-r', $this->scripts[$name] ?? ''], $path, timeout: $timeout ?: null);
         });
@@ -62,6 +68,64 @@ class UpdateOrchestratorTest extends TestCase
     protected function tearDown(): void
     {
         $this->removeDir($this->tmpDir);
+    }
+
+    public function testLimitsEachProjectToItsOwnPackages(): void
+    {
+        $a = $this->createProject('app-a');
+        $b = $this->createProject('app-b');
+
+        $results = $this->orchestrator->run([$a, $b], packages: [$a->path => ['acme/one']]);
+
+        self::assertSame(['app-a' => ['acme/one'], 'app-b' => []], $this->packages);
+        self::assertSame(['acme/one'], $results[0]->packages);
+    }
+
+    public function testChecksRunInOrderInTheProject(): void
+    {
+        $project = $this->createProject('app');
+        $this->scripts['app'] = self::CHANGE_LOCK;
+
+        $result = $this->orchestrator->run([$project], checks: ['echo one>>checks.log', 'echo two>>checks.log'])[0];
+
+        $this->assertResult(UpdateStatus::SUCCESS, null, $result);
+        self::assertSame(['one', 'two'], array_map('trim', file($project->path . '/checks.log')));
+    }
+
+    public function testFailedCheckFailsTheProjectAndStopsLaterChecks(): void
+    {
+        $project = $this->createProject('app');
+        $this->scripts['app'] = self::CHANGE_LOCK;
+
+        $result = $this->orchestrator->run([$project], checks: ['echo Broken test&& exit 3', 'echo two>>checks.log'])[0];
+
+        $this->assertResult(UpdateStatus::FAILED, 'Check failed: echo Broken test&& exit 3', $result);
+        self::assertStringContainsString('Broken test', $result->errorDetail());
+        self::assertCount(1, $result->changes);
+        self::assertFileDoesNotExist($project->path . '/checks.log');
+    }
+
+    public function testChecksDoNotRunWithoutChangesOrAfterFailure(): void
+    {
+        $this->scripts['failing'] = self::CHANGE_LOCK . ' exit(1);';
+
+        $results = $this->orchestrator->run(
+            [$this->createProject('unchanged'), $this->createProject('failing')],
+            checks: ['exit 9'],
+        );
+
+        $this->assertResult(UpdateStatus::SUCCESS, null, $results[0]);
+        $this->assertResult(UpdateStatus::FAILED, 'Composer exited with code 1', $results[1]);
+    }
+
+    public function testCheckTimeout(): void
+    {
+        $this->scripts['app'] = self::CHANGE_LOCK;
+        $check = sprintf('"%s" -r "sleep(20);"', PHP_BINARY);
+
+        $result = $this->orchestrator->run([$this->createProject('app')], timeout: 2, checks: [$check])[0];
+
+        $this->assertResult(UpdateStatus::FAILED, 'Check timed out after 2s: ' . $check, $result);
     }
 
     public function testSkipsDirtyRepository(): void

@@ -20,7 +20,19 @@ final readonly class UpdateResult
         public ?string $branch = null,
         /** @var list<PackageChange> */
         public array $changes = [],
+        /** @var list<string> Packages the update was limited to, empty for all */
+        public array $packages = [],
+        /** Problem that remains after a successful update */
+        public ?string $warning = null,
     ) {}
+
+    /**
+     * Copy the result with some properties replaced.
+     */
+    public function with(mixed ...$properties): self
+    {
+        return new self(...[...get_object_vars($this), ...$properties]);
+    }
 
     /**
      * What went wrong. Composer reports most errors on stderr, but not all.
