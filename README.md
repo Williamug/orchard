@@ -17,7 +17,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 *   **Security Audit** — Find known vulnerabilities in the dependencies of all projects at once.
 *   **Git Guard** — Built-in safety enforcement. Orchard **refuses** to update any project with uncommitted git changes, ensuring you never lose local work.
 *   **Auto-Branching** — Automatically create dated Git branches (e.g., `chore/orchard-update-2026-02-19`) before running updates, following best-practice deployment workflows.
-*   **Interactive Wizard** — Select exactly which projects to update using a multi-select prompt.
+*   **Interactive Wizard** — Search and select projects, review what will happen, and retry failures.
 *   **Change Summary** — See which packages changed in each project, such as `laravel/framework v12.1.0 → v12.3.0`.
 *   **Parallel Processing** — High-speed concurrent updates powered by Symfony Process, with smart CPU-aware throttling.
 *   **Self-Update** — Keep Orchard current with a single command (`orchard self-update`).
@@ -27,7 +27,7 @@ Whether you manage a handful of sites or a massive fleet of Laravel applications
 
 ## Requirements
 
-- **PHP 8.2+**
+- **PHP 8.2+** with the `mbstring` extension
 - **Composer** (available in your PATH)
 - **Git** (available in your PATH)
 - **OS**: Linux, macOS, or Windows. The test suite runs on Linux and Windows.
@@ -138,7 +138,12 @@ While updates run, Orchard shows what each project is doing. Results appear as s
 
 A dry run never modifies your projects: it runs no `composer update` and creates no branches.
 
-In interactive mode, answer with project names or numbers separated by commas. If several projects share a name, use their numbers.
+Interactive mode takes you through an update step by step:
+1. **Select** projects from a list. Type to search, press space to select, and Ctrl+A to select everything listed.
+2. **Review** what will be updated, what will be skipped and why, then confirm.
+3. **Retry** failed updates at the end, for example after a network problem. If a failed update left changes behind, look at those first.
+
+On Windows, or when answers are piped in, the questions are plain text. Answer with project names or numbers separated by commas. If several projects share a name, use their numbers.
 
 With `--auto-branch`, a project is skipped if the branch already exists, unless that branch is checked out and clean. In that case Orchard continues on it.
 
