@@ -1,0 +1,130 @@
+# Updating your projects
+
+[← Back to the overview](../README.md)
+
+- [The guided update](#the-guided-update)
+- [Choosing what to update](#choosing-what-to-update)
+- [Running tests after each update](#running-tests-after-each-update)
+- [Branches, commits and pull requests](#branches-commits-and-pull-requests)
+- [When a project is skipped](#when-a-project-is-skipped)
+- [When an update fails](#when-an-update-fails)
+
+## The guided update
+
+```bash
+orchard update
+```
+
+1. **Select** projects. Type to search, press space to select, and `Ctrl+A` to select everything listed.
+2. **Review** what will be updated, what will be skipped and why, then confirm.
+3. **Retry** updates that failed, for example because of a network problem.
+
+While updates run, you see what each project is doing. When one finishes, you see which of the packages it requires directly have changed, such as `laravel/framework v12.60.0 → v12.77.0`. Add `-v` to list indirect packages too.
+
+| Option | Meaning |
+| :--- | :--- |
+| `--dry-run` | Show what would happen. Runs no update and creates no branches |
+| `--no-interaction`, `-n` | Update all projects without questions |
+| `--parallel=4` | Update up to four projects at the same time. The default is 2 |
+
+With `--dry-run`, Orchard covers all projects without asking. Add `--interactive` (`-i`) to choose some.
+
+On Windows, or when answers are piped in, the questions are plain text. Answer with project names or numbers, separated by commas. If several projects share a name, use their numbers.
+
+## Choosing what to update
+
+### Only known vulnerabilities
+
+```bash
+orchard update --security
+```
+
+This updates only the packages with known vulnerabilities, and then checks again. If your version constraints rule out a fix, Orchard names the packages that are still vulnerable.
+
+### Only certain packages
+
+```bash
+orchard update --package=laravel/framework
+orchard update --package="filament/*" --package=livewire/livewire
+```
+
+Dependencies of the package are updated too, if it needs that. Projects that don't have the package are skipped.
+
+## Running tests after each update
+
+```bash
+orchard update --check="php artisan test"
+```
+
+A check is any command that must succeed after an update. You can repeat `--check`, or use the [`checks` setting](configuration.md) to always run them. `--no-checks` ignores the setting once.
+
+- Checks run in the project directory, in order, and stop at the first failure.
+- If one fails, the project counts as failed. The update is not undone, so you can see what broke.
+- They don't run if the update changed no packages.
+- Orchard doesn't run them before the update, so a test that was already broken fails the project too.
+- If your projects share a test database, use `--parallel=1` so that their tests don't disturb each other.
+
+## Branches, commits and pull requests
+
+By default, Orchard leaves the changes uncommitted in your current branch. You can ask for more:
+
+| Option | What happens after a successful update |
+| :--- | :--- |
+| *(none)* | `composer.lock` is changed, and you commit it |
+| `--commit` | Orchard commits it to the current branch |
+| `--auto-branch` | The update is done on a new branch, such as `chore/orchard-update-2026-12-15` |
+| `--auto-branch --commit` | The update is committed to that new branch |
+| `--pull-request` | The update is committed to a new branch, which is pushed, and a pull request is opened on GitHub |
+
+Failed updates and failed checks are never committed. To be sure that only working updates are, add `--check`.
+
+There is deliberately no setting that turns on commits or pull requests permanently.
+
+### What a commit contains
+
+The message lists the changed packages. The commit contains the files that changed while Composer ran, but not files that your checks created.
+
+This can be more than `composer.lock`, because projects can run scripts after an update. `php artisan boost:update`, for example, rewrites your AI guidelines. Orchard names such files in its output and in the commit message.
+
+Your commit hooks run as usual.
+
+### Pull requests
+
+`--pull-request` needs the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`.
+
+- **Switch to your main branch first.** The pull request goes to the branch you are on. Orchard warns you if that isn't the default branch.
+- **Push your own commits first.** Otherwise the pull request would publish them too, so Orchard skips the project.
+- Projects in the same repository share a pull request.
+- Afterwards, you are back on the branch you were on. The `vendor` directory keeps the updated packages until you run `composer install`.
+- If pushing or opening the pull request fails, run the same command again that day to continue.
+
+## When a project is skipped
+
+Orchard gives a reason for every project it skips:
+
+| Reason | Meaning | What to do |
+| :--- | :--- | :--- |
+| `DIRTY_GIT` | The repository has uncommitted changes | Commit or stash them |
+| `NOT_GIT_REPO` | The project is not in a git repository | Run `git init` and commit |
+| `BRANCH_EXISTS` | The update branch exists but is not checked out | Check it out to continue on it, or delete it |
+| `UNPUSHED_BASE` | `--pull-request` needs a checked out branch that is on the remote, without unpushed commits | Push your commits, or switch to your main branch |
+| `NOT_INSTALLED` | The project doesn't have the package given with `--package` | Nothing |
+| `NOT_VULNERABLE` | `--security` found no known vulnerabilities | Nothing |
+| `DRY_RUN` | The project would be updated | Run again without `--dry-run` |
+
+`DIRTY_GIT` is common after an earlier update, because that changed `composer.lock`. Commit or discard the change, or use `--commit` next time.
+
+Projects in the same repository are checked together, so uncommitted changes in one of them skip all of them.
+
+## When an update fails
+
+Orchard shows the error and continues with the other projects. The failed project is left as it is, so you can look at it. To go back to where you were, discard the changes with git and run `composer install`.
+
+| Reason | Meaning |
+| :--- | :--- |
+| `Composer exited with code …` | Composer could not update the project. Its error is shown below |
+| `Check failed: …` | The update worked, but a check did not succeed |
+| `Timed out after …` | The update took longer than the [`timeout` setting](configuration.md) allows |
+| `BRANCH_FAILED` | Git could not create the update branch |
+| `AUDIT_FAILED` | `--security` could not check the project |
+| `Commit failed`, `Push failed`, `Pull request failed` | The update worked, but could not be published |

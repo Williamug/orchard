@@ -1,0 +1,96 @@
+# Checking your projects
+
+[← Back to the overview](../README.md)
+
+Nothing on this page changes your projects, except updates that you confirm in `orchard ui`.
+
+- [Which projects Orchard finds](#which-projects-orchard-finds)
+- [In your browser: `serve`](#in-your-browser-serve)
+- [On one screen in the terminal: `ui`](#on-one-screen-in-the-terminal-ui)
+- [As plain output: `status`, `outdated` and `audit`](#as-plain-output-status-outdated-and-audit)
+
+## Which projects Orchard finds
+
+```bash
+orchard scan
+```
+
+A project is a directory whose `composer.json` requires `laravel/framework`. Orchard looks in your [`base_path`](configuration.md), or in the current directory if you haven't set one, and in the directories directly inside it.
+
+These options work with every command on this page, and with `update`:
+
+| Option | Meaning |
+| :--- | :--- |
+| `--path`, `-p` | Look in another directory |
+| `--recursive`, `-r` | Look in all subdirectories, not only the first level |
+| `--exclude=old-app,demo` | Ignore projects with these directory names |
+
+`vendor` and `node_modules` are never searched.
+
+## In your browser: `serve`
+
+```bash
+orchard serve
+```
+
+Open the address it prints, by default `http://127.0.0.1:8484`. Use `--port` to choose another port, and `Ctrl+C` to stop.
+
+You can sort, filter and search the projects. Open one to see its vulnerabilities, with links, and its outdated packages. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
+
+The page is private and read-only:
+- It cannot update or change your projects.
+- Only your computer can open it, not others on your network.
+- There is no login, so other people who are logged in to the same computer can open it while it runs.
+
+## On one screen in the terminal: `ui`
+
+```bash
+orchard ui
+```
+
+```
+ 🍃 Orchard  5 project(s)  1 vulnerable  1 selected
+
+     Project  Laravel    Git     Outdated  Vulnerable
+   ◻ api      v12.1.0    clean   2         none
+ › ◼ blog     v12.1.0    clean   …         …
+   ◻ shop     v12.1.0    clean   2         1 (critical)
+
+ space select  a all  / find  enter open  u update  s security  r reload  q quit
+```
+
+`1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. If a check shows `unknown`, open the project to see why. Often its packages are not installed yet.
+
+| Key | What it does |
+| :--- | :--- |
+| `↑` `↓` | Move, or scroll |
+| `Enter` | Open a project |
+| `Space`, `a` | Select a project, or all listed projects |
+| `/` | Find projects by name. `Esc` clears the search |
+| `u` | Update the selected projects, or the highlighted one if none is selected |
+| `s` | The same, but only packages with known vulnerabilities |
+| `r` | Check everything again |
+| `q` | Quit |
+
+Updates are shown first and need your confirmation. They follow your configuration, including `parallel`, `auto_branch` and `checks`. Failed projects stay selected, so you can press `u` to try again. Press `Ctrl+C` twice to stop running updates.
+
+To commit updates or open pull requests, use [`orchard update`](updating-projects.md) instead. The screen needs at least 60 × 10 characters, and is not available on Windows.
+
+## As plain output: `status`, `outdated` and `audit`
+
+```bash
+orchard status      # Laravel and PHP versions, git state, Composer version
+orchard outdated    # Outdated packages that your projects require directly
+orchard audit       # Known vulnerabilities, most severe first
+```
+
+`outdated` needs the packages of a project to be installed. If they aren't, it says so: run `composer install` in that project first.
+
+`audit` shows the five most severe problems of each project. Add `-v` to list all of them, with affected versions and links.
+
+- It checks the versions in `composer.lock`, so the packages don't need to be installed.
+- Packages that Composer lists as malware are reported too.
+- Abandoned packages are mentioned, but don't count as a problem.
+- Advisories that a project ignores in its `composer.json` stay ignored.
+
+For scripts and CI, see [Automation](automation.md).

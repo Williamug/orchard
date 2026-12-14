@@ -1,0 +1,97 @@
+# Automation
+
+[← Back to the overview](../README.md)
+
+- [Running without questions](#running-without-questions)
+- [Exit codes](#exit-codes)
+- [JSON output](#json-output)
+
+## Running without questions
+
+`orchard update` asks questions only if someone is there to answer. It asks nothing:
+- with `--no-interaction` (`-n`), `--json` or `--dry-run`
+- when its input or output is not a terminal, as in cron jobs
+- when the `CI` environment variable is set
+
+Use `-n` in scripts that you start yourself from a terminal. Otherwise they would be asked.
+
+For example, this fixes known vulnerabilities and opens pull requests for the projects whose tests pass:
+
+```bash
+orchard update -n --security --check="php artisan test" --pull-request
+```
+
+## Exit codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `0` | Nothing failed. Projects may have been skipped |
+| `1` | Something needs attention (see below) |
+| `2` | Orchard could not start, because of an invalid configuration, path or combination of options |
+
+Code `1` means one of these:
+- An update, a check, a commit or a pull request failed
+- Vulnerabilities remain after `update --security`
+- `audit` found vulnerabilities, or could not check a project
+- `self-update` failed
+
+So `orchard audit` can fail a CI job on its own.
+
+## JSON output
+
+`scan`, `status`, `outdated`, `audit` and `update` accept `--json`. If the command cannot run, the output is `{"error": "…"}` and the exit code is `2`.
+
+This lists the vulnerable projects with [jq](https://jqlang.org):
+
+```bash
+orchard audit --json | jq -r '.[] | select(.vulnerabilities != []) | .project'
+```
+
+### `scan` and `status`
+
+A list with one entry per project:
+
+| Field | Meaning |
+| :--- | :--- |
+| `name`, `path` | Directory name and full path |
+| `laravel_version` | Version in `composer.lock`, or `null` |
+| `php_constraint` | PHP version required in `composer.json`, or `null` |
+| `git_status` | `clean`, `dirty` or `NOT_GIT_REPO` |
+| `composer` | Composer version. Only in `status` |
+
+### `outdated`
+
+| Field | Meaning |
+| :--- | :--- |
+| `project`, `path` | Directory name and full path |
+| `failed`, `error` | Whether the check failed, and why |
+| `packages` | Outdated packages, as returned by `composer outdated` |
+
+### `audit`
+
+| Field | Meaning |
+| :--- | :--- |
+| `project`, `path` | Directory name and full path |
+| `failed`, `error` | Whether the check failed, and why |
+| `vulnerabilities` | List of `package`, `version`, `severity`, `title`, `id`, `affected_versions`, `link` |
+| `abandoned` | List of `package`, `replacement` |
+
+### `update`
+
+The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`, and a list of `projects`:
+
+| Field | Meaning |
+| :--- | :--- |
+| `name`, `path` | Directory name and full path |
+| `status` | `success`, `skipped` or `failed` |
+| `reason` | [Why it was skipped](updating-projects.md#when-a-project-is-skipped) or [failed](updating-projects.md#when-an-update-fails), or `null` |
+| `error` | Error output, or `null` |
+| `duration` | Seconds |
+| `changes` | List of `name`, `from`, `to`, `direct`. `from` is `null` for added packages, and `to` for removed ones |
+| `packages` | Packages that the update was limited to. Empty for full updates |
+| `warning` | Packages that are still vulnerable after `--security`, or `null` |
+| `branch` | Update branch, or `null` |
+| `commit` | Short hash of the commit, or `null` |
+| `other_files` | Committed files other than `composer.lock` |
+| `pull_request` | URL of the pull request, or `null` |
+| `base` | Branch that the pull request is for, or `null` |
