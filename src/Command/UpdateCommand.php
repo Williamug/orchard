@@ -110,6 +110,8 @@ class UpdateCommand extends ProjectCommand
 
         [$projects, $packages, $excluded] = $this->plan($projects, $patterns, $security, $config->timeout);
 
+        $targets = $openPr ? $this->publisher->targets($projects, (string) $autoBranch, $config->timeout) : [];
+
         if ($preview) {
             $results  = $this->orchestrator->run(
                 $projects,
@@ -120,7 +122,7 @@ class UpdateCommand extends ProjectCommand
             );
             $projects = $this->updatable($results);
 
-            $this->reporter->renderUpdatePreview($output, $this->sort([...$excluded, ...$results], $order), $autoBranch);
+            $this->reporter->renderUpdatePreview($output, $this->sort([...$excluded, ...$results], $order), $autoBranch, $targets);
 
             $blocked  = array_filter($results, static fn (UpdateResult $r) => $r->reason !== UpdateResult::DRY_RUN);
             $excluded = [...$excluded, ...$blocked];
@@ -148,8 +150,12 @@ class UpdateCommand extends ProjectCommand
             $this->renderHeader($output, count($projects), $dryRun, $parallel, $autoBranch);
 
             // The preview has already shown these
-            foreach ($preview ? [] : $excluded as $result) {
-                $this->reporter->renderUpdateResult($output, $result);
+            if (!$preview) {
+                $this->reporter->renderUnusualTargets($output, $projects, $targets);
+
+                foreach ($excluded as $result) {
+                    $this->reporter->renderUpdateResult($output, $result);
+                }
             }
         }
 
@@ -191,7 +197,10 @@ class UpdateCommand extends ProjectCommand
             $results = $this->openPullRequests($output, $results, $config->timeout, $json);
         }
 
-        $results = $this->sort([...$excluded, ...$results], $order);
+        $results = array_map(
+            static fn (UpdateResult $r) => $r->with(base: $targets[$r->project->path]['base'] ?? null),
+            $this->sort([...$excluded, ...$results], $order),
+        );
 
         if ($json) {
             $this->reporter->renderUpdateJson($output, $results, $elapsed);
@@ -229,6 +238,7 @@ class UpdateCommand extends ProjectCommand
 
             if ($committed->commit !== null) {
                 $this->reporter->renderPublished($output, $committed, 'committed ' . $committed->commit);
+                $this->reporter->renderOtherFiles($output, $committed);
             } else {
                 $this->reporter->renderUpdateResult($output, $committed);
             }

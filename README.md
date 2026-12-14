@@ -186,14 +186,16 @@ Orchard doesn't run checks before the update, so a test that was already broken 
 
 Orchard only commits or pushes if you ask for it on the command line. There is no setting that turns this on permanently.
 
-`--commit` commits each successful update to the current branch, or to the update branch with `--auto-branch`. The message lists the changed packages. The commit contains only the files that changed while Composer ran, not files that your checks created. Failed updates and failed checks are never committed. Your commit hooks run as usual.
+`--commit` commits each successful update to the current branch, or to the update branch with `--auto-branch`. The message lists the changed packages. The commit contains only the files that changed while Composer ran, not files that your checks created. Composer scripts can change more than `composer.lock`: `php artisan boost:update`, for example, rewrites your AI guidelines. Orchard names such files in its output and in the commit message. Failed updates and failed checks are never committed. Your commit hooks run as usual.
 
 `--pull-request` creates the update branch, commits, pushes the branch and opens a pull request on GitHub. It needs the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`.
-- The pull request goes to the branch you were on. Orchard never pushes to that branch, and never force-pushes.
+- The pull request goes to the branch you were on, so switch to your main branch first. Orchard warns you if it isn't the default branch on GitHub. It never pushes to that branch, and never force-pushes.
 - A project is skipped as `UNPUSHED_BASE` if that branch has commits you haven't pushed, because the pull request would publish them too.
 - Projects that share a repository share a pull request.
 - Afterwards, Orchard returns to the branch you were on. The `vendor` directory keeps the updated packages, so run `composer install` if you want the previous ones back before merging.
 - If pushing or opening the pull request fails, the project stays on the update branch. Run the same command again that day to continue.
+
+Combine them with `--check` to run the project's own checks, so that only updates that pass are committed or pushed.
 
 #### Branches and failures
 
@@ -241,11 +243,11 @@ On Windows, v1.1.0 cannot replace itself. Download the new version manually once
 | `status` | The same, plus `composer` (the Composer version) |
 | `outdated` | List of `project`, `path`, `failed`, `error`, `packages` (as returned by `composer outdated`) |
 | `audit` | List of `project`, `path`, `failed`, `error`, `vulnerabilities` (list of `package`, `version`, `severity`, `title`, `id`, `affected_versions`, `link`), `abandoned` (list of `package`, `replacement`) |
-| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `packages`, `warning`, `commit`, `pull_request`, `changes`, `error`) |
+| `update` | `summary` (`updated`, `skipped`, `failed`, `total_time`) and `projects` (list of `name`, `path`, `status`, `reason`, `duration`, `branch`, `packages`, `warning`, `commit`, `pull_request`, `base`, `other_files`, `changes`, `error`) |
 
 Each entry in `changes` has `name`, `from`, `to` and `direct`. `from` is `null` for added packages, and `to` is `null` for removed ones.
 
-`packages` lists what a targeted update was limited to, and is empty for full updates. `warning` names packages that are still vulnerable after `--security`. `commit` is a short hash and `pull_request` a URL, or `null`.
+`packages` lists what a targeted update was limited to, and is empty for full updates. `warning` names packages that are still vulnerable after `--security`. `commit` is a short hash and `pull_request` a URL, or `null`. `base` is the branch that the pull request is for. `other_files` lists committed files other than `composer.lock`.
 
 `git_status` is `clean`, `dirty` or `NOT_GIT_REPO`. An update's `status` is `success`, `skipped` or `failed`. Times are in seconds.
 

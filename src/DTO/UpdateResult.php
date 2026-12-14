@@ -30,6 +30,10 @@ final readonly class UpdateResult
         public ?string $commit = null,
         /** URL of the pull request with the update */
         public ?string $pullRequest = null,
+        /** @var list<string> Committed files other than composer.lock, relative to the repository root */
+        public array $otherFiles = [],
+        /** Branch that a pull request is meant for, as named on the remote */
+        public ?string $base = null,
     ) {}
 
     /**

@@ -63,9 +63,11 @@ class PublishUpdateTest extends TestCase
         self::assertSame("composer.lock\npublic/new file.js", $this->git($app, 'show', '--format=', '--name-only', 'HEAD'));
         self::assertSame('?? leftover.log', $this->git($app, 'status', '--porcelain'));
         self::assertSame(
-            "chore(deps): update Composer dependencies\n\n- acme/lib: 1.0 → 2.0",
+            "chore(deps): update Composer dependencies\n\n- acme/lib: 1.0 → 2.0\n\n"
+                . "Also changed while Composer ran, usually by its scripts:\n\n- public/new file.js",
             $this->git($app, 'log', '-1', '--format=%B'),
         );
+        self::assertSame(['public/new file.js'], $projects[0]['other_files']);
         // Nothing is pushed
         self::assertSame('1', $this->git($app, 'rev-list', '--count', 'origin/main..main'));
     }
@@ -123,6 +125,37 @@ class PublishUpdateTest extends TestCase
         self::assertSame('main', $this->git($app, 'branch', '--show-current'));
         self::assertSame($main, $this->git($app, 'rev-parse', 'main'));
         self::assertStringStartsWith($main, $this->git($app, 'ls-remote', 'origin', 'refs/heads/main'));
+    }
+
+    public function testWarnsWhenThePullRequestIsNotForTheDefaultBranch(): void
+    {
+        $this->createRepository('usual');
+        $feature = $this->createRepository('feature');
+        $this->git($feature, 'checkout', '-b', 'feature/x');
+        $this->git($feature, 'push', '--set-upstream', 'origin', 'feature/x');
+
+        $display = $this->updateInTerminal(['--dry-run' => true]);
+
+        self::assertStringContainsString('feature — pull request into feature/x, not the default branch main', $display);
+        self::assertStringNotContainsString('usual — pull request', $display);
+
+        $display = $this->updateInTerminal(['--interactive' => true], ['usual, feature', 'no']);
+
+        self::assertStringContainsString("feature will be updated\n      pull request into feature/x, not the default branch main", $display);
+        self::assertStringContainsString("usual will be updated\n      pull request into main\n", $display);
+
+        [, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(['feature/x', 'main'], array_column($projects, 'base'));
+    }
+
+    public function testNamesOtherCommittedFiles(): void
+    {
+        $this->createRepository('app');
+
+        $display = $this->updateInTerminal([]);
+
+        self::assertStringContainsString('also changed while Composer ran: public/new file.js', $display);
     }
 
     public function testUnpushedWorkIsNeverPublished(): void
@@ -245,6 +278,21 @@ class PublishUpdateTest extends TestCase
         return [$exitCode, $result['projects'] ?? [], $result['error'] ?? ''];
     }
 
+    private function updateInTerminal(array $options, array $answers = []): string
+    {
+        $application = new Application(new ConfigLoader(null));
+        $application->setAutoExit(false);
+
+        $tester = new ApplicationTester($application);
+        $tester->setInputs($answers);
+        $tester->run(
+            ['command' => 'update', '--path' => $this->tmpDir . '/fleet', '--pull-request' => true, ...$options],
+            ['interactive' => $answers !== []],
+        );
+
+        return $tester->getDisplay();
+    }
+
     /**
      * @param list<string> $projects Directories with a Laravel project
      */
@@ -259,6 +307,7 @@ class PublishUpdateTest extends TestCase
         }
 
         $this->git($this->tmpDir, 'init', '--bare', "remotes/$name.git");
+        $this->git($this->tmpDir . "/remotes/$name.git", 'symbolic-ref', 'HEAD', 'refs/heads/main');
         $this->git($path, 'init');
         $this->git($path, 'config', 'user.name', 'Orchard');
         $this->git($path, 'config', 'user.email', 'test@orchard.dev');
