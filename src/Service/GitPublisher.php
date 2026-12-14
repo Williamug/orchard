@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Service;
 
 use Orchard\DTO\PackageChange;
+use Orchard\DTO\Project;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 use Orchard\Exception\OrchardException;
@@ -18,6 +19,8 @@ use Symfony\Component\Process\Process;
 class GitPublisher
 {
     private const SUBJECT = 'chore(deps): update Composer dependencies';
+
+    private const MAX_LISTED_FILES = 20;
 
     // Nobody can see a question that git or gh asks
     private const ENV = ['GIT_TERMINAL_PROMPT' => '0', 'GH_PROMPT_DISABLED' => '1'];
@@ -46,6 +49,55 @@ class GitPublisher
     }
 
     /**
+     * Find out where pull requests would go, without changing anything.
+     *
+     * @param list<Project> $projects
+     * @return array<string, array{base: string, default: string|null}>
+     *     By project path. The default branch is null if the remote did not tell.
+     */
+    public function targets(array $projects, string $updateBranch, int $timeout = 0): array
+    {
+        $byRoot  = [];
+        $targets = [];
+
+        foreach ($projects as $project) {
+            $root = $this->gitGuard->getRoot($project->path);
+
+            if ($root === null) {
+                continue;
+            }
+
+            if (!array_key_exists($root, $byRoot)) {
+                $base          = $this->branches->getPushedBase($root, $updateBranch);
+                $byRoot[$root] = $base === null ? null : [
+                    'base'    => $base['remoteName'],
+                    'default' => $this->defaultBranch($root, $base['remote'], $timeout),
+                ];
+            }
+
+            if ($byRoot[$root] !== null) {
+                $targets[$project->path] = $byRoot[$root];
+            }
+        }
+
+        return $targets;
+    }
+
+    /**
+     * Ask the remote, as the local copy of this setting can be missing or outdated.
+     */
+    private function defaultBranch(string $root, string $remote, int $timeout): ?string
+    {
+        try {
+            $output = $this->run(['git', 'ls-remote', '--symref', $remote, 'HEAD'], $root, $timeout);
+        } catch (ProcessException) {
+            return null;
+        }
+
+        return preg_match('~^ref: refs/heads/(\S+)\s+HEAD$~m', $output, $matches) === 1 ? $matches[1] : null;
+    }
+
+    /**
      * Commit the files that a successful update changed.
      *
      * @param int $timeout Seconds, or 0 for no limit. Commit hooks can be slow.
@@ -57,7 +109,9 @@ class GitPublisher
         }
 
         try {
-            $root = $this->gitGuard->getRoot($result->project->path) ?? $result->project->path;
+            $root   = $this->gitGuard->getRoot($result->project->path) ?? $result->project->path;
+            $prefix = $this->run(['git', 'rev-parse', '--show-prefix'], $result->project->path);
+            $result = $result->with(otherFiles: array_values(array_diff($result->files, [$prefix . 'composer.lock'])));
 
             $this->run(
                 ['git', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'],
@@ -193,7 +247,23 @@ class GitPublisher
             default       => sprintf('%s: %s → %s', $change->name, $change->from, $change->to),
         }, $result->changes);
 
-        return rtrim($subject . "\n\n" . implode("\n", $changes)) . "\n";
+        $files = array_map(
+            static fn (string $file) => '- ' . $file,
+            array_slice($result->otherFiles, 0, self::MAX_LISTED_FILES),
+        );
+        $hidden = count($result->otherFiles) - count($files);
+
+        if ($files !== []) {
+            array_unshift($files, 'Also changed while Composer ran, usually by its scripts:', '');
+        }
+
+        if ($hidden > 0) {
+            $files[] = sprintf('- and %d more', $hidden);
+        }
+
+        $sections = array_filter([$subject, implode("\n", $changes), implode("\n", $files)]);
+
+        return implode("\n\n", $sections) . "\n";
     }
 
     private function failed(UpdateResult $result, string $reason, ProcessException $e): UpdateResult

@@ -25,6 +25,7 @@ class Reporter
     private const ICON_TREE    = '🍃';
 
     private const MAX_ERROR_LINES = 20;
+    private const MAX_OTHER_FILES = 5;
     private const MAX_FINDINGS    = 5;
 
     // -------------------------------------------------------------------------
@@ -50,8 +51,9 @@ class Reporter
 
     /**
      * @param list<UpdateResult> $preview Results of a dry run
+     * @param array<string, array{base: string, default: string|null}> $targets Where pull requests go, by project path
      */
-    public function renderUpdatePreview(OutputInterface $output, array $preview, ?string $branch): void
+    public function renderUpdatePreview(OutputInterface $output, array $preview, ?string $branch, array $targets = []): void
     {
         $output->writeln('');
 
@@ -69,6 +71,10 @@ class Reporter
 
             $output->writeln(sprintf('  <info>→</info> <options=bold>%s</> will be updated', $result->project->name));
             $this->renderTargets($output, $result);
+
+            if (isset($targets[$result->project->path])) {
+                $output->writeln('      ' . $this->describeTarget($targets[$result->project->path]));
+            }
         }
 
         if ($branch !== null) {
@@ -115,6 +121,63 @@ class Reporter
             $result->project->name,
             OutputFormatter::escape($outcome),
         ));
+    }
+
+    /**
+     * Name committed files that a dependency update would not be expected to change.
+     */
+    public function renderOtherFiles(OutputInterface $output, UpdateResult $result): void
+    {
+        $files  = $output->isVerbose() ? $result->otherFiles : array_slice($result->otherFiles, 0, self::MAX_OTHER_FILES);
+        $hidden = count($result->otherFiles) - count($files);
+
+        if ($files !== []) {
+            $output->writeln(sprintf(
+                '      <comment>also changed while Composer ran: %s%s</comment>',
+                OutputFormatter::escape(implode(', ', $files)),
+                $hidden > 0 ? sprintf(' and %d more, use -v to list them', $hidden) : '',
+            ));
+        }
+    }
+
+    /**
+     * Point out pull requests that don't go into the default branch, which is easy to miss.
+     *
+     * @param list<Project> $projects
+     * @param array<string, array{base: string, default: string|null}> $targets By project path
+     */
+    public function renderUnusualTargets(OutputInterface $output, array $projects, array $targets): void
+    {
+        foreach ($projects as $project) {
+            $target = $targets[$project->path] ?? null;
+
+            if ($target !== null && $this->isUnusual($target)) {
+                $output->writeln(sprintf(
+                    '  <comment>%s</comment> <options=bold>%s</> — %s',
+                    self::ICON_SKIPPED,
+                    $project->name,
+                    $this->describeTarget($target),
+                ));
+            }
+        }
+    }
+
+    /**
+     * @param array{base: string, default: string|null} $target
+     */
+    private function isUnusual(array $target): bool
+    {
+        return $target['default'] !== null && $target['default'] !== $target['base'];
+    }
+
+    /**
+     * @param array{base: string, default: string|null} $target
+     */
+    private function describeTarget(array $target): string
+    {
+        return $this->isUnusual($target)
+            ? sprintf('<comment>pull request into %s, not the default branch %s</comment>', $target['base'], $target['default'])
+            : sprintf('<fg=gray>pull request into %s</>', $target['base']);
     }
 
     public function renderUpdateWarning(OutputInterface $output, UpdateResult $result): void
@@ -175,6 +238,8 @@ class Reporter
                 'warning'      => $r->warning,
                 'commit'       => $r->commit,
                 'pull_request' => $r->pullRequest,
+                'base'         => $r->base,
+                'other_files'  => $r->otherFiles,
                 'changes'      => array_map(static fn (PackageChange $c) => [
                     'name'   => $c->name,
                     'from'   => $c->from,
