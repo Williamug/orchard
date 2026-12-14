@@ -8,6 +8,7 @@ use Orchard\Command\AuditCommand;
 use Orchard\Command\OutdatedCommand;
 use Orchard\Command\ScanCommand;
 use Orchard\Command\SelfUpdateCommand;
+use Orchard\Command\ServeCommand;
 use Orchard\Command\StatusCommand;
 use Orchard\Command\UiCommand;
 use Orchard\Command\UpdateCommand;
@@ -55,6 +56,7 @@ class Application extends SymfonyApplication
             new OutdatedCommand($configLoader, $scanner, $reporter, $outdated),
             new AuditCommand($configLoader, $scanner, $reporter, $auditRunner),
             new UiCommand($configLoader, $scanner, $reporter, $orchestrator, $outdated, $auditRunner),
+            new ServeCommand($configLoader, $scanner, $reporter, $outdated, $auditRunner),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);
     }

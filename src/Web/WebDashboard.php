@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Orchard\Web;
+
+use Orchard\DTO\AuditResult;
+use Orchard\DTO\OutdatedResult;
+use Orchard\DTO\Project;
+use Orchard\DTO\SecurityFinding;
+use Orchard\Ui\BackgroundChecks;
+use Orchard\Ui\ProjectRow;
+
+/**
+ * Answers requests for the dashboard page and its data.
+ */
+class WebDashboard
+{
+    private const ASSETS = [
+        '/'        => ['index.html', 'text/html; charset=utf-8'],
+        '/app.css' => ['app.css', 'text/css; charset=utf-8'],
+        '/app.js'  => ['app.js', 'text/javascript; charset=utf-8'],
+    ];
+
+    /** @var array<string, ProjectRow> By project path */
+    private array $rows = [];
+
+    private int $checkedAt = 0;
+
+    /**
+     * @param \Closure(): list<Project> $findProjects
+     */
+    public function __construct(
+        private readonly \Closure $findProjects,
+        private readonly BackgroundChecks $checks,
+    ) {}
+
+    /**
+     * Look for projects and check all of them again.
+     */
+    public function refresh(): void
+    {
+        $this->checks->stop();
+        $this->rows      = [];
+        $this->checkedAt = time();
+
+        foreach (($this->findProjects)() as $project) {
+            $this->rows[$project->path] = new ProjectRow($project);
+            $this->checks->add($project);
+        }
+    }
+
+    /**
+     * Process finished checks.
+     *
+     * @return int Number of checks that have not finished
+     */
+    public function update(): int
+    {
+        foreach ($this->checks->poll() as [$project, $result]) {
+            if ($result instanceof AuditResult) {
+                $this->rows[$project->path]->audit = $result;
+            } else {
+                $this->rows[$project->path]->outdated = $result;
+            }
+        }
+
+        return $this->checks->remaining();
+    }
+
+    public function handle(Request $request): Response
+    {
+        if ($request->path === '/refresh') {
+            if ($request->method !== 'POST') {
+                return new Response(405, 'Method not allowed');
+            }
+
+            // Other websites can send a plain POST, but not one with a custom header
+            if (!isset($request->headers['x-orchard'])) {
+                return new Response(403, 'Missing header');
+            }
+
+            $this->refresh();
+
+            return new Response(202, 'Checking');
+        }
+
+        if ($request->path !== '/data.json' && !isset(self::ASSETS[$request->path])) {
+            return new Response(404, 'Not found');
+        }
+
+        if ($request->method !== 'GET') {
+            return new Response(405, 'Method not allowed');
+        }
+
+        if ($request->path === '/data.json') {
+            return new Response(200, $this->data(), 'application/json');
+        }
+
+        [$file, $type] = self::ASSETS[$request->path];
+
+        return new Response(200, (string) file_get_contents(__DIR__ . '/assets/' . $file), $type);
+    }
+
+    private function data(): string
+    {
+        return json_encode([
+            'checked_at' => $this->checkedAt,
+            'remaining'  => $this->checks->remaining(),
+            'projects'   => array_map(fn (ProjectRow $row) => [
+                'name'            => $row->project->name,
+                'path'            => $row->project->path,
+                'laravel'         => $row->project->laravelVersion,
+                'php'             => $row->project->phpConstraint,
+                'git'             => $row->project->gitStatus(),
+                'outdated'        => $this->outdated($row->outdated),
+                'vulnerabilities' => $this->vulnerabilities($row->audit),
+            ], array_values($this->rows)),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * @return array<string, mixed>|null Null while it is being checked
+     */
+    private function outdated(?OutdatedResult $result): ?array
+    {
+        return $result === null ? null : [
+            'error'    => $result->failed ? $result->errorOutput : null,
+            'packages' => array_map(static fn (array $package) => [
+                'name'     => $package['name'],
+                'version'  => $package['version'] ?? null,
+                'latest'   => $package['latest'] ?? null,
+                // Allowed by the version constraint in composer.json
+                'in_range' => ($package['latest-status'] ?? '') !== 'update-possible',
+            ], $result->packages),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null Null while it is being checked
+     */
+    private function vulnerabilities(?AuditResult $result): ?array
+    {
+        return $result === null ? null : [
+            'error'     => $result->error,
+            'findings'  => array_map(static fn (SecurityFinding $finding) => [
+                'package'  => $finding->package,
+                'version'  => $finding->version,
+                'severity' => $finding->severity,
+                'title'    => $finding->title,
+                'id'       => $finding->id,
+                'affected' => $finding->affectedVersions,
+                'link'     => $finding->link,
+            ], $result->findings),
+            'abandoned' => array_map(
+                static fn (string $package, ?string $replacement) => ['package' => $package, 'replacement' => $replacement],
+                array_keys($result->abandoned),
+                array_values($result->abandoned),
+            ),
+        ];
+    }
+}
