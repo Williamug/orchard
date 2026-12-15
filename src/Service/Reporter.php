@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Service;
 
 use Orchard\DTO\AuditResult;
+use Orchard\DTO\NpmAuditResult;
 use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
@@ -15,6 +16,7 @@ use Orchard\DTO\UpdateStatus;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Terminal;
 
 class Reporter
 {
@@ -27,6 +29,9 @@ class Reporter
     private const MAX_ERROR_LINES = 20;
     private const MAX_OTHER_FILES = 5;
     private const MAX_FINDINGS    = 5;
+
+    /** Whether the audit output ends with an empty line */
+    private bool $auditGap = true;
 
     // -------------------------------------------------------------------------
     // Error reporting
@@ -430,71 +435,164 @@ class Reporter
     // Audit reporting
     // -------------------------------------------------------------------------
 
-    public function renderAuditResult(OutputInterface $output, AuditResult $result): void
+    public function renderAuditResult(OutputInterface $output, AuditResult $result, ?NpmAuditResult $npm = null): void
     {
-        $name = sprintf('<options=bold>%s</>', $result->project->name);
+        $name     = sprintf('<options=bold>%s</>', OutputFormatter::escape($result->project->name));
+        $problems = count($result->findings) + count($npm->findings ?? []);
+        $failed   = $result->error !== null || $npm?->error !== null;
 
-        if ($result->error !== null) {
-            $output->writeln(sprintf('  <comment>%s</comment> %s — could not be checked', self::ICON_SKIPPED, $name));
-            $this->renderErrorDetail($output, $result->error);
-        } elseif ($result->findings !== []) {
-            $output->writeln(sprintf('  <error>%s</error> %s — %d known problem(s)', self::ICON_FAILED, $name, count($result->findings)));
-            $this->renderFindings($output, $result->findings);
-        } else {
-            $output->writeln(sprintf('  <info>%s</info> %s — no known vulnerabilities', self::ICON_SUCCESS, $name));
+        if ($problems === 0 && !$failed) {
+            $this->auditGap = false;
+            $output->writeln(sprintf('<info>%s</info> %s  <fg=gray>no known vulnerabilities</>', self::ICON_SUCCESS, $name));
+
+            if ($npm !== null && !$npm->checked()) {
+                $output->writeln(sprintf('  <fg=gray>npm %s</>', OutputFormatter::escape((string) $npm->notChecked)));
+            }
+
+            $this->renderAbandoned($output, $result);
+
+            return;
         }
 
+        // Projects with details are set apart. Projects without them form a compact list.
+        if (!$this->auditGap) {
+            $output->writeln('');
+        }
+
+        $this->auditGap = true;
+
+        $output->writeln($problems > 0
+            ? sprintf('<fg=red>%s</> %s  <fg=gray>%d known problem%s</>', self::ICON_FAILED, $name, $problems, $problems === 1 ? '' : 's')
+            : sprintf('<fg=yellow>%s</> %s  <fg=gray>could not be checked completely</>', self::ICON_SKIPPED, $name));
+
+        $this->renderAuditPart($output, 'Composer', $result->findings, $result->error);
+        $this->renderAbandoned($output, $result);
+
+        if ($npm !== null) {
+            $npm->checked()
+                ? $this->renderAuditPart($output, 'npm', $npm->findings, $npm->error)
+                : $this->renderAuditLine($output, 'npm', sprintf('<fg=gray>%s</>', OutputFormatter::escape((string) $npm->notChecked)));
+        }
+
+        $output->writeln('');
+    }
+
+    /**
+     * @param list<SecurityFinding> $findings
+     */
+    private function renderAuditPart(OutputInterface $output, string $label, array $findings, ?string $error): void
+    {
+        if ($error !== null) {
+            $this->renderAuditLine($output, $label, '<comment>could not be checked</comment>');
+            $this->renderErrorDetail($output, $error);
+
+            return;
+        }
+
+        if ($findings === []) {
+            $this->renderAuditLine($output, $label, '<info>no known vulnerabilities</info>');
+
+            return;
+        }
+
+        $counts = array_count_values(array_column($findings, 'severity'));
+        $parts  = [sprintf('%d problem%s', count($findings), count($findings) === 1 ? '' : 's')];
+
+        foreach ($counts as $severity => $count) {
+            $parts[] = sprintf('%d %s', $count, $this->severityWord((string) $severity));
+        }
+
+        $this->renderAuditLine($output, $label, implode(' <fg=gray>·</> ', $parts));
+        $this->renderFindings($output, $findings);
+    }
+
+    private function renderAuditLine(OutputInterface $output, string $label, string $text): void
+    {
+        $output->writeln('');
+        $output->writeln(sprintf('  <options=bold>%s</>%s%s', $label, str_repeat(' ', max(1, 11 - strlen($label))), $text));
+    }
+
+    private function renderAbandoned(OutputInterface $output, AuditResult $result): void
+    {
         foreach ($result->abandoned as $package => $replacement) {
             $output->writeln(sprintf(
-                '      <comment>%s is abandoned%s</comment>',
-                $package,
-                $replacement !== null ? sprintf(', use %s instead', $replacement) : '',
+                '    <comment>%s is abandoned%s</comment>',
+                OutputFormatter::escape($package),
+                $replacement !== null ? sprintf(', use %s instead', OutputFormatter::escape($replacement)) : '',
             ));
         }
     }
 
     /**
-     * @param list<AuditResult> $results
+     * @param list<AuditResult>          $results
+     * @param array<int, NpmAuditResult> $npm By the index of the project in $results
      */
-    public function renderAuditSummary(OutputInterface $output, array $results): void
+    public function renderAuditSummary(OutputInterface $output, array $results, array $npm = []): void
     {
-        $passed     = count(array_filter($results, static fn (AuditResult $r) => $r->passed()));
-        $vulnerable = count(array_filter($results, static fn (AuditResult $r) => $r->findings !== []));
+        $passed = $vulnerable = $notChecked = 0;
+        $severities = [];
+
+        foreach ($results as $index => $result) {
+            $other = $npm[$index] ?? null;
+
+            foreach ([...$result->findings, ...$other->findings ?? []] as $finding) {
+                $severities[$finding->severity] = ($severities[$finding->severity] ?? 0) + 1;
+            }
+
+            if ($result->findings !== [] || ($other !== null && $other->findings !== [])) {
+                $vulnerable++;
+            } elseif ($result->passed() && ($other === null || $other->passed())) {
+                $passed++;
+            }
+
+            if ($other !== null && !$other->checked()) {
+                $notChecked++;
+            }
+        }
 
         $output->writeln('');
         $output->writeln(sprintf('<options=bold>%s Orchard Summary</>', self::ICON_TREE));
         $output->writeln(str_repeat('-', 19));
         $output->writeln(sprintf('<info>%s %d without known vulnerabilities</info>', self::ICON_SUCCESS, $passed));
-        $output->writeln(sprintf('<error>%s %d vulnerable</error>', self::ICON_FAILED, $vulnerable));
-        $output->writeln(sprintf('<comment>%s %d could not be checked</comment>', self::ICON_SKIPPED, count($results) - $passed - $vulnerable));
+        $output->writeln(sprintf('<fg=red>%s %d vulnerable</>', self::ICON_FAILED, $vulnerable));
+        $output->writeln(sprintf('<fg=yellow>%s %d could not be checked</>', self::ICON_SKIPPED, count($results) - $passed - $vulnerable));
+
+        if ($severities !== []) {
+            uksort($severities, fn (string $a, string $b) => $this->severityRank($a) <=> $this->severityRank($b));
+            $output->writeln(sprintf(
+                '  %s problems: %s',
+                number_format(array_sum($severities)),
+                implode(' <fg=gray>·</> ', array_map(
+                    fn (string $severity, int $count) => number_format($count) . ' ' . $this->severityWord($severity),
+                    array_keys($severities),
+                    $severities,
+                )),
+            ));
+        }
+
+        if ($notChecked > 0) {
+            $output->writeln(sprintf('<fg=gray>%d project(s) with JavaScript packages that npm could not read</>', $notChecked));
+        }
+
         $output->writeln('');
     }
 
-    /**
-     * @param list<AuditResult> $results
-     */
-    public function renderAuditJson(OutputInterface $output, array $results): void
+    public function renderAuditJson(OutputInterface $output, array $results, ?array $npm = null): void
     {
-        $payload = array_map(static fn (AuditResult $r) => [
+        $payload = array_map(fn (AuditResult $r, int $index) => [
             'project'         => $r->project->name,
             'path'            => $r->project->path,
             'failed'          => $r->error !== null,
             'error'           => $r->error,
-            'vulnerabilities' => array_map(static fn (SecurityFinding $f) => [
-                'package'           => $f->package,
-                'version'           => $f->version,
-                'severity'          => $f->severity,
-                'title'             => $f->title,
-                'id'                => $f->id,
-                'affected_versions' => $f->affectedVersions,
-                'link'              => $f->link,
-            ], $r->findings),
+            'vulnerabilities' => $this->findingsJson($r->findings),
             'abandoned'       => array_map(
                 static fn (string $package, ?string $replacement) => ['package' => $package, 'replacement' => $replacement],
                 array_keys($r->abandoned),
                 $r->abandoned,
             ),
-        ], $results);
+            // Null if npm was not used, because it was turned off or is not installed
+            'npm'             => $npm === null ? null : $this->npmJson($npm[$index] ?? null),
+        ], $results, array_keys($results));
 
         $output->writeln(json_encode(
             $payload,
@@ -502,53 +600,133 @@ class Reporter
         ));
     }
 
+    /**
+     * @param list<SecurityFinding> $findings
+     * @return list<array<string, string|null>>
+     */
+    private function findingsJson(array $findings): array
+    {
+        return array_map(static fn (SecurityFinding $f) => [
+            'package'           => $f->package,
+            'version'           => $f->version,
+            'severity'          => $f->severity,
+            'title'             => $f->title,
+            'id'                => $f->id,
+            'affected_versions' => $f->affectedVersions,
+            'link'              => $f->link,
+        ], $findings);
+    }
+
+    /**
+     * @return array<string, mixed>|null Null for projects without JavaScript packages
+     */
+    private function npmJson(?NpmAuditResult $result): ?array
+    {
+        return $result === null ? null : [
+            'checked'         => $result->checked(),
+            'reason'          => $result->notChecked,
+            'failed'          => $result->error !== null,
+            'error'           => $result->error,
+            'vulnerabilities' => $this->findingsJson($result->findings),
+        ];
+    }
+
+
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
 
     /**
+     * Findings grouped by package, each with its severity and what is wrong.
+     *
      * @param list<SecurityFinding> $findings Most severe first
      */
     private function renderFindings(OutputInterface $output, array $findings): void
     {
-        $visible  = $output->isVerbose() ? $findings : array_slice($findings, 0, self::MAX_FINDINGS);
+        $verbose  = $output->isVerbose();
+        $visible  = $verbose ? $findings : array_slice($findings, 0, self::MAX_FINDINGS);
+        $indent   = str_repeat(' ', 16);
+        $width    = max(40, (new Terminal())->getWidth() - strlen($indent));
         $packages = [];
 
         foreach ($visible as $finding) {
-            $packages[$finding->package][] = $finding;
+            $packages[trim($finding->package . ' ' . ($finding->version ?? ''))][] = $finding;
         }
 
         foreach ($packages as $package => $group) {
-            $output->writeln(sprintf('      %s %s', $package, $group[0]->version ?? ''));
+            $output->writeln(sprintf('    <options=bold>%s</>', OutputFormatter::escape($package)));
 
             foreach ($group as $finding) {
-                $style = in_array($finding->severity, ['medium', 'low', 'unknown'], true) ? 'comment' : 'error';
+                // npm starts titles with the package name, which is already shown
+                $title = preg_replace('~^' . preg_quote($finding->package, '~') . ':\s*~i', '', $finding->title) ?? $finding->title;
+                $title = $verbose ? $title : mb_strimwidth($title, 0, $width, '…');
 
                 $output->writeln(sprintf(
-                    '        <%1$s>%2$s</%1$s>%3$s %4$s%5$s',
-                    $style,
-                    $finding->severity,
-                    str_repeat(' ', max(0, 8 - strlen($finding->severity))),
-                    OutputFormatter::escape($finding->title),
-                    $finding->id !== null ? sprintf(' <fg=gray>(%s)</>', $finding->id) : '',
+                    '      %s%s%s',
+                    $this->severityLabel($finding->severity),
+                    str_repeat(' ', max(1, 10 - mb_strlen($finding->severity))),
+                    OutputFormatter::escape($title),
                 ));
 
-                if ($output->isVerbose()) {
-                    $output->writeln(sprintf(
-                        '                 <fg=gray>affects %s  %s</>',
-                        OutputFormatter::escape($finding->affectedVersions ?? 'unknown versions'),
-                        $finding->link ?? '',
-                    ));
+                if ($verbose) {
+                    $details = array_filter([
+                        $finding->id,
+                        $finding->affectedVersions !== null ? 'affects ' . $finding->affectedVersions : null,
+                        $finding->link,
+                    ]);
+                    $output->writeln(sprintf('%s<fg=gray>%s</>', $indent, OutputFormatter::escape(implode(' · ', $details))));
                 }
             }
         }
 
         if (count($findings) > count($visible)) {
             $output->writeln(sprintf(
-                '      <fg=gray>%d more, equally or less severe, use -v to list them</>',
+                '    <fg=gray>+ %d more, equally or less severe · use -v to list them all</>',
                 count($findings) - count($visible),
             ));
         }
+    }
+
+    /**
+     * Blocklists such as malware first, then by severity.
+     */
+    private function severityRank(string $severity): int
+    {
+        $rank = array_search($severity, ['critical', 'high', 'medium', 'low', 'unknown'], true);
+
+        return $rank === false ? -1 : $rank;
+    }
+
+    /**
+     * The severity in its colour, for running text.
+     */
+    private function severityWord(string $severity): string
+    {
+        $text = OutputFormatter::escape($severity);
+
+        return match ($severity) {
+            'critical', 'high' => "<fg=red>$text</>",
+            'medium'           => "<fg=yellow>$text</>",
+            'low', 'unknown'   => "<fg=gray>$text</>",
+            default            => "<fg=magenta>$text</>",
+        };
+    }
+
+    /**
+     * Readable without colours too, because the word is always there.
+     */
+    private function severityLabel(string $severity): string
+    {
+        $text = OutputFormatter::escape(strtoupper($severity));
+
+        return match ($severity) {
+            'critical' => "<fg=white;bg=red;options=bold>$text</>",
+            'high'     => "<fg=red;options=bold>$text</>",
+            'medium'   => "<fg=yellow>$text</>",
+            'low', 'unknown' => "<fg=gray>$text</>",
+            // A blocklist, such as malware
+            default    => "<fg=white;bg=magenta;options=bold>$text</>",
+        };
     }
 
     private function renderTargets(OutputInterface $output, UpdateResult $result): void
