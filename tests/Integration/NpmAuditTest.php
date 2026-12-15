@@ -125,9 +125,9 @@ class NpmAuditTest extends TestCase
     {
         $display = $this->auditInTerminal();
 
-        self::assertStringContainsString("✖ web\n    Composer: no known vulnerabilities\n    npm: 2 known problem(s)\n      shell-quote 1.8.4", $display);
-        self::assertStringContainsString("yarn-app\n    Composer: no known vulnerabilities\n    npm: not checked, because it uses yarn.lock.", $display);
-        self::assertStringContainsString("✔ api — no known vulnerabilities", $display);
+        self::assertStringContainsString("✖ web  2 known problems\n\n  Composer   no known vulnerabilities\n\n  npm        2 problems · 1 critical · 1 medium\n    shell-quote 1.8.4\n      CRITICAL  Command injection\n", $display);
+        self::assertStringContainsString("✔ yarn-app  no known vulnerabilities\n  npm not checked, because it uses yarn.lock.", $display);
+        self::assertStringContainsString("✔ api  no known vulnerabilities", $display);
         self::assertStringContainsString('1 project(s) with JavaScript packages that npm could not read', $display);
     }
 
