@@ -9,6 +9,7 @@ use Orchard\Exception\OrchardException;
 use Orchard\Service\AuditRunner;
 use Orchard\Service\ConfigLoader;
 use Orchard\Service\NpmAuditRunner;
+use Orchard\Service\NpmUpdater;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
@@ -61,7 +62,12 @@ class UiCommand extends ProjectCommand
 
         (new TerminalUi(
             new Screen($output),
-            new Dashboard($projects, $config->autoBranch ? $config->updateBranch() : null, $config->checks),
+            new Dashboard(
+                $projects,
+                $config->autoBranch ? $config->updateBranch() : null,
+                $config->checks,
+                $config->npm && (new NpmUpdater())->isAvailable(),
+            ),
             new BackgroundChecks(
                 $this->outdatedRunner,
                 $this->auditRunner,

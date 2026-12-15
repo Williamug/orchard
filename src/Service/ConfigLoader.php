@@ -45,6 +45,7 @@ class ConfigLoader
                 'timeout'       => ['timeout', is_int($value) && $value >= 0, 'a whole number of seconds, or 0 for no limit'],
                 'auto_branch'   => ['autoBranch', is_bool($value), 'true or false'],
                 'branch_prefix' => ['branchPrefix', is_string($value) && $value !== '', 'a branch name prefix'],
+                'npm'           => ['npm', is_bool($value), 'true or false'],
                 'checks'        => ['checks', $this->isStringList($value) && !in_array('', array_map('trim', $value), true), 'a list of commands'],
                 default         => throw OrchardException::invalidConfig(sprintf('unknown setting "%s" in %s', $key, $file)),
             };

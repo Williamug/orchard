@@ -50,6 +50,26 @@ orchard update --package="filament/*" --package=livewire/livewire
 
 Dependencies of the package are updated too, if it needs that. Projects that don't have the package are skipped.
 
+### JavaScript packages too
+
+```bash
+orchard update --npm
+orchard update --security --npm
+```
+
+After Composer, Orchard updates JavaScript packages with npm, in projects that have a `package-lock.json`:
+
+- **`--npm`** runs `npm update`.
+- **`--security --npm`** runs `npm audit fix`. A project whose only problems are in npm packages gets just that.
+
+Both stay within the versions that `package.json` allows. Orchard never runs `npm audit fix --force`, which can install breaking versions. If npm can only fix some problems without one, Orchard says how many are left.
+
+The checks run after npm, so `--check="npm run build"` can confirm that the front end still builds. Commits and pull requests include `package-lock.json`, and list the packages that `package.json` names.
+
+If npm fails after Composer has succeeded, Orchard keeps Composer's update, puts `package.json` and `package-lock.json` back as they were, and shows npm's error.
+
+Projects that use Yarn, pnpm or Bun are updated with Composer only. `--npm` can't be combined with `--package`. To always include npm, set [`"npm": true`](configuration.md); `--no-npm` turns it off once. `orchard ui` follows the setting.
+
 ## Running tests after each update
 
 ```bash

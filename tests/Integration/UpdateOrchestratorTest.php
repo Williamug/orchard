@@ -12,6 +12,7 @@ use Orchard\Service\ComposerRunner;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
 use Orchard\Service\LockFileComparer;
+use Orchard\Service\NpmUpdater;
 use Orchard\Service\UpdateListener;
 use Orchard\Service\UpdateOrchestrator;
 use Orchard\Tests\RemovesDirectories;
@@ -30,6 +31,15 @@ class UpdateOrchestratorTest extends TestCase
     private const BRANCH = 'chore/orchard-update-2026-02-19';
 
     private const CHANGE_LOCK = 'file_put_contents("composer.lock", json_encode(["packages" => [["name" => "acme/new", "version" => "1.0"]]]));';
+
+    private const CHANGE_NPM_LOCK = 'file_put_contents("package-lock.json", json_encode(["packages" => ['
+        . '"node_modules/vite" => ["version" => "5.4.0"], "node_modules/vite/node_modules/esbuild" => ["version" => "0.21.0"]]]));';
+
+    /** @var array<string, string> PHP code to run instead of npm, by project name */
+    private array $npmScripts = [];
+
+    /** @var list<string> How npm was run, in order */
+    private array $npmModes = [];
 
     private string $tmpDir;
     private UpdateOrchestrator $orchestrator;
@@ -369,16 +379,144 @@ class UpdateOrchestratorTest extends TestCase
 
     // -------------------------------------------------------------------------
 
+    public function testNpmRunsAfterComposerAndBothChangesAreReported(): void
+    {
+        $project = $this->createNpmProject('app');
+        $this->scripts['app'] = self::CHANGE_LOCK . ' file_put_contents("steps.log", "composer\n", FILE_APPEND);';
+        $this->npmScripts['app'] = self::CHANGE_NPM_LOCK . ' file_put_contents("steps.log", "npm\n", FILE_APPEND);';
+
+        $result = $this->npmOrchestrator()->run([$project], checks: ['echo check>>steps.log'], npm: NpmUpdater::UPDATE)[0];
+
+        $this->assertResult(UpdateStatus::SUCCESS, null, $result);
+        self::assertSame(['composer', 'npm', 'check'], array_map('trim', file($project->path . '/steps.log')));
+        self::assertEquals([
+            new PackageChange('acme/new', null, '1.0', false),
+            new PackageChange('vite', '5.0.0', '5.4.0', true, PackageChange::NPM),
+            new PackageChange('vite/node_modules/esbuild', '0.19.0', '0.21.0', false, PackageChange::NPM),
+        ], $result->changes);
+        self::assertSame([NpmUpdater::UPDATE], $this->npmModes);
+    }
+
+    public function testNpmDoesNotRunAfterComposerFailsOrWithoutItsLockFile(): void
+    {
+        $failing = $this->createNpmProject('failing');
+        $yarn    = $this->createProject('yarn', files: ['package.json' => '{}', 'yarn.lock' => '']);
+        $this->scripts['failing'] = 'exit(1);';
+
+        $results = $this->npmOrchestrator()->run([$failing, $yarn], npm: NpmUpdater::UPDATE);
+
+        $this->assertResult(UpdateStatus::FAILED, 'Composer exited with code 1', $results[0]);
+        $this->assertResult(UpdateStatus::SUCCESS, null, $results[1]);
+        self::assertSame([], $this->npmModes);
+    }
+
+    public function testOnlyNpmRunsWhereOnlyItHasSomethingToFix(): void
+    {
+        $project = $this->createNpmProject('app');
+        $this->npmScripts['app'] = self::CHANGE_NPM_LOCK;
+
+        $result = $this->npmOrchestrator()->run([$project], npm: NpmUpdater::FIX, npmOnly: [$project->path])[0];
+
+        $this->assertResult(UpdateStatus::SUCCESS, null, $result);
+        self::assertSame([], $this->updated);
+        self::assertSame([NpmUpdater::FIX], $this->npmModes);
+        self::assertCount(2, $result->changes);
+    }
+
+    // What "npm audit fix" prints when some fixes need breaking changes
+    #[TestWith(['35 vulnerabilities (7 low, 18 moderate, 8 high, 2 critical)', '35 vulnerabilities'])]
+    #[TestWith(['1 high severity vulnerability', '1 vulnerability'])]
+    public function testVulnerabilitiesThatNpmCannotFixAreAWarning(string $summary, string $count): void
+    {
+        $project = $this->createNpmProject('app');
+        $this->npmScripts['app'] = self::CHANGE_NPM_LOCK . sprintf(' echo "\n%s\n\nTo address all issues, run:\n  npm audit fix --force\n"; exit(1);', $summary);
+
+        $result = $this->npmOrchestrator()->run([$project], npm: NpmUpdater::FIX)[0];
+
+        $this->assertResult(UpdateStatus::SUCCESS, null, $result);
+        self::assertSame(
+            "npm could not fix $count without breaking changes. Run \"npm audit\" in the project to see them.",
+            $result->warning,
+        );
+    }
+
+    public function testNpmErrorKeepsComposersUpdateButNoneOfNpmsChanges(): void
+    {
+        $project = $this->createNpmProject('app');
+        $lock    = (string) file_get_contents($project->path . '/package-lock.json');
+        $this->scripts['app']    = self::CHANGE_LOCK;
+        $this->npmScripts['app'] = self::CHANGE_NPM_LOCK
+            . ' echo "1 vulnerability\n"; fwrite(STDERR, "npm error Cannot read properties of null\nnpm error A complete log\n"); exit(1);';
+
+        $result = $this->npmOrchestrator()->run([$project], checks: ['echo ran>check.log'], npm: NpmUpdater::FIX)[0];
+
+        $this->assertResult(UpdateStatus::SUCCESS, null, $result);
+        self::assertSame(
+            'npm failed, so JavaScript packages were not updated: npm exited with code 1 (Cannot read properties of null)',
+            $result->warning,
+        );
+        self::assertSame($lock, file_get_contents($project->path . '/package-lock.json'));
+        self::assertSame([PackageChange::COMPOSER], array_unique(array_column($result->changes, 'manager')));
+        self::assertFileExists($project->path . '/check.log');
+    }
+
+    public function testNpmErrorFailsTheProjectWhenOnlyNpmRuns(): void
+    {
+        $project = $this->createNpmProject('app');
+        $this->npmScripts['app'] = 'fwrite(STDERR, "npm error code ERESOLVE\n"); exit(1);';
+
+        $result = $this->npmOrchestrator()->run([$project], npm: NpmUpdater::FIX, npmOnly: [$project->path])[0];
+
+        $this->assertResult(UpdateStatus::FAILED, 'npm exited with code 1', $result);
+        self::assertStringContainsString('ERESOLVE', $result->errorOutput);
+    }
+
+    private function npmOrchestrator(): UpdateOrchestrator
+    {
+        $npm = $this->createPartialMock(NpmUpdater::class, ['createProcess']);
+        $npm->method('createProcess')->willReturnCallback(function (string $path, string $mode, int $timeout): Process {
+            $this->npmModes[] = $mode;
+
+            return new Process([PHP_BINARY, '-r', $this->npmScripts[basename($path)] ?? ''], $path, timeout: $timeout ?: null);
+        });
+
+        $composer = (new \ReflectionProperty($this->orchestrator, 'composerRunner'))->getValue($this->orchestrator);
+
+        return new UpdateOrchestrator(new GitGuard(), $composer, new GitBranchManager(), new LockFileComparer(), npmUpdater: $npm);
+    }
+
+    /**
+     * A project whose package-lock.json locks vite 5.0.0 and the esbuild inside it.
+     */
+    private function createNpmProject(string $name): Project
+    {
+        return $this->createProject($name, files: [
+            'package.json'      => '{"devDependencies": {"vite": "^5.0"}}',
+            'package-lock.json' => (string) json_encode(['packages' => [
+                ''                                       => ['name' => $name],
+                'node_modules/vite'                      => ['version' => '5.0.0'],
+                'node_modules/vite/node_modules/esbuild' => ['version' => '0.19.0'],
+            ]]),
+        ]);
+    }
+
     private function assertResult(UpdateStatus $status, ?string $reason, UpdateResult $result): void
     {
         self::assertSame([$status, $reason], [$result->status, $result->reason], $result->errorDetail());
     }
 
-    private function createProject(string $name, bool $git = true): Project
+    /**
+     * @param array<string, string> $files Other files to commit, by name
+     */
+    private function createProject(string $name, bool $git = true, array $files = []): Project
     {
         $path = $this->tmpDir . '/' . $name;
         mkdir($path);
         touch($path . '/composer.json');
+
+        foreach ($files as $file => $content) {
+            file_put_contents($path . '/' . $file, $content);
+        }
 
         if ($git) {
             $this->initRepository($path);

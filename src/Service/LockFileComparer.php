@@ -34,6 +34,26 @@ class LockFileComparer
     }
 
     /**
+     * Read the locked package versions in package-lock.json.
+     *
+     * @return array<string, string> Versions by package, empty without a readable lock file.
+     *                               A package inside another one is named like vite/node_modules/esbuild.
+     */
+    public function npmSnapshot(string $path): array
+    {
+        $versions = [];
+
+        foreach ($this->readJson($path . '/package-lock.json')['packages'] ?? [] as $location => $package) {
+            // The project itself is listed under an empty location
+            if (str_starts_with((string) $location, 'node_modules/') && isset($package['version'])) {
+                $versions[substr((string) $location, strlen('node_modules/'))] = (string) $package['version'];
+            }
+        }
+
+        return $versions;
+    }
+
+    /**
      * Compare the current lock file with an earlier snapshot.
      *
      * @param array<string, string> $before
@@ -41,9 +61,37 @@ class LockFileComparer
      */
     public function changesSince(array $before, string $path): array
     {
-        $after    = $this->snapshot($path);
         $composer = $this->readJson($path . '/composer.json');
-        $required = array_change_key_case([...$composer['require'] ?? [], ...$composer['require-dev'] ?? []]);
+
+        return $this->compare($before, $this->snapshot($path), [...$composer['require'] ?? [], ...$composer['require-dev'] ?? []], PackageChange::COMPOSER);
+    }
+
+    /**
+     * Compare the current package-lock.json with an earlier snapshot.
+     *
+     * @param array<string, string> $before
+     * @return list<PackageChange> Direct dependencies first, then by name
+     */
+    public function npmChangesSince(array $before, string $path): array
+    {
+        $npm = $this->readJson($path . '/package.json');
+
+        return $this->compare($before, $this->npmSnapshot($path), [
+            ...$npm['dependencies'] ?? [],
+            ...$npm['devDependencies'] ?? [],
+            ...$npm['optionalDependencies'] ?? [],
+        ], PackageChange::NPM);
+    }
+
+    /**
+     * @param array<string, string> $before
+     * @param array<string, string> $after
+     * @param array<string, mixed>  $required Packages that the project requires itself
+     * @return list<PackageChange>
+     */
+    private function compare(array $before, array $after, array $required, string $manager): array
+    {
+        $required = array_change_key_case($required);
         $changes  = [];
 
         foreach (array_keys($before + $after) as $name) {
@@ -51,7 +99,7 @@ class LockFileComparer
             $to   = $after[$name] ?? null;
 
             if ($from !== $to) {
-                $changes[] = new PackageChange($name, $from, $to, isset($required[strtolower($name)]));
+                $changes[] = new PackageChange((string) $name, $from, $to, isset($required[strtolower((string) $name)]), $manager);
             }
         }
 

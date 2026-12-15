@@ -11,6 +11,8 @@ use Orchard\DTO\UpdateStatus;
 use Orchard\Exception\OrchardException;
 use Orchard\Service\ConfigLoader;
 use Orchard\Service\GitPublisher;
+use Orchard\Service\NpmAuditRunner;
+use Orchard\Service\NpmUpdater;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Prompter;
 use Orchard\Service\Reporter;
@@ -41,6 +43,8 @@ class UpdateCommand extends ProjectCommand
         private readonly UpdatePlanner $planner,
         private readonly GitPublisher $publisher,
         private readonly WorktreeManager $worktrees,
+        private readonly NpmUpdater $npmUpdater = new NpmUpdater(),
+        private readonly NpmAuditRunner $npmAudit = new NpmAuditRunner(),
     ) {
         parent::__construct($configLoader, $scanner, $reporter);
     }
@@ -59,6 +63,7 @@ class UpdateCommand extends ProjectCommand
             ->addOption('interactive', 'i', InputOption::VALUE_NONE, 'Choose and confirm updates step by step (default in a terminal)')
             ->addOption('package', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Update only this package and its dependencies, such as laravel/framework or "filament/*"')
             ->addOption('security', null, InputOption::VALUE_NONE, 'Update only packages with known vulnerabilities')
+            ->addOption('npm', null, InputOption::VALUE_NEGATABLE, 'Also update JavaScript packages with npm, after Composer (overrides config)')
             ->addOption('check', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Command that must succeed after each update, such as "php artisan test" (overrides config)')
             ->addOption('no-checks', null, InputOption::VALUE_NONE, 'Do not run the configured checks')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Simulate updates without running composer');
@@ -91,6 +96,7 @@ class UpdateCommand extends ProjectCommand
         $openPr     = (bool) $input->getOption('pull-request');
         $base       = $this->resolveBase($input, $openPr);
         $commit     = $openPr || $input->getOption('commit');
+        $npm        = $this->resolveNpm($input, $config, $security, $patterns, $output, $json);
         $projects   = $this->findProjects($input, $config);
 
         if ($projects === [] && !$json) {
@@ -122,7 +128,7 @@ class UpdateCommand extends ProjectCommand
         $order   = array_flip(array_column($projects, 'path'));
         $preview = $prompter !== null && !$dryRun;
 
-        [$projects, $packages, $excluded] = $this->plan($projects, $patterns, $security, $config->timeout);
+        [$projects, $packages, $excluded, $npmOnly] = $this->plan($projects, $patterns, $security, $config->timeout, $npm);
 
         $targets = $openPr ? $this->publisher->targets($projects, $config->timeout, $base) : [];
 
@@ -134,6 +140,8 @@ class UpdateCommand extends ProjectCommand
                 packages: $packages,
                 worktree: $openPr,
                 base: $base,
+                npm: $npm,
+                npmOnly: $npmOnly,
             );
             $projects = $this->updatable($results);
 
@@ -162,7 +170,7 @@ class UpdateCommand extends ProjectCommand
         }
 
         if (!$json) {
-            $this->renderHeader($output, count($projects), $dryRun, $parallel, $autoBranch);
+            $this->renderHeader($output, count($projects), $dryRun, $parallel, $autoBranch, $npm);
 
             // The preview has already shown these
             if (!$preview) {
@@ -176,7 +184,7 @@ class UpdateCommand extends ProjectCommand
 
         $elapsed = 0.0;
         $update  = function (array $projects) use (
-            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, $commit, $openPr, $base, &$elapsed,
+            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, $commit, $openPr, $base, $npm, $npmOnly, &$elapsed,
         ): array {
             $progress = $json ? null : new UpdateProgress($output, $this->reporter);
             $start    = microtime(true);
@@ -192,6 +200,8 @@ class UpdateCommand extends ProjectCommand
                 trackFiles: $commit,
                 worktree: $openPr,
                 base: $base,
+                npm: $npm,
+                npmOnly: $npmOnly,
             );
             $elapsed += microtime(true) - $start;
             $progress?->clear();
@@ -310,33 +320,87 @@ class UpdateCommand extends ProjectCommand
      *
      * @param list<Project> $projects
      * @param list<string>  $patterns
-     * @return array{list<Project>, array<string, list<string>>, list<UpdateResult>}
-     *     Projects to update, their packages by project path, and the results of the other projects
+     * @param string|null   $npm NpmUpdater::FIX or NpmUpdater::UPDATE, if npm packages are updated too
+     * @return array{list<Project>, array<string, list<string>>, list<UpdateResult>, list<string>}
+     *     Projects to update, their packages by project path, the results of the other projects,
+     *     and the paths of projects where only npm has something to fix
      */
-    private function plan(array $projects, array $patterns, bool $security, int $timeout): array
+    private function plan(array $projects, array $patterns, bool $security, int $timeout, ?string $npm = null): array
     {
         if (!$security && $patterns === []) {
-            return [$projects, [], []];
+            return [$projects, [], [], []];
         }
 
         $included = [];
         $packages = [];
         $excluded = [];
+        $npmOnly  = [];
 
         foreach ($projects as $project) {
             $plan = $security
                 ? $this->planner->vulnerable($project, $timeout)
                 : $this->planner->matching($project, $patterns);
 
+            // Composer has nothing to fix, but npm may have
+            if ($plan instanceof UpdateResult && $npm !== null && $plan->status === UpdateStatus::SKIPPED && $this->npmAudit->applies($project)) {
+                $audit = $this->npmAudit->check($project, $timeout);
+
+                if ($audit->findings !== []) {
+                    $plan      = [];
+                    $npmOnly[] = $project->path;
+                }
+            }
+
             if ($plan instanceof UpdateResult) {
                 $excluded[] = $plan;
             } else {
-                $included[]               = $project;
-                $packages[$project->path] = $plan;
+                $included[] = $project;
+
+                if ($plan !== []) {
+                    $packages[$project->path] = $plan;
+                }
             }
         }
 
-        return [$included, $packages, $excluded];
+        return [$included, $packages, $excluded, $npmOnly];
+    }
+
+    /**
+     * Whether npm updates JavaScript packages too, and how.
+     *
+     * @param list<string> $patterns
+     * @return string|null NpmUpdater::FIX with --security, NpmUpdater::UPDATE without, or null
+     */
+    private function resolveNpm(InputInterface $input, Config $config, bool $security, array $patterns, OutputInterface $output, bool $json): ?string
+    {
+        $option = $input->getOption('npm');
+
+        if (!($option ?? $config->npm)) {
+            return null;
+        }
+
+        // The package names are Composer's
+        if ($patterns !== []) {
+            if ($option === true) {
+                throw OrchardException::invalidConfig('--package cannot be combined with --npm');
+            }
+
+            return null;
+        }
+
+        if (!$this->npmUpdater->isAvailable()) {
+            if ($option === true) {
+                throw OrchardException::invalidConfig('--npm needs npm, which is not installed');
+            }
+
+            if (!$json) {
+                $output->writeln('<comment>npm is not installed, so JavaScript packages are not updated.</comment>');
+            }
+
+            return null;
+        }
+
+        return $security ? NpmUpdater::FIX : NpmUpdater::UPDATE;
     }
 
     /**
@@ -356,7 +420,7 @@ class UpdateCommand extends ProjectCommand
         return TerminalPrompter::isSupported($output) ? new TerminalPrompter() : new TextPrompter($input, $output);
     }
 
-    private function renderHeader(OutputInterface $output, int $count, bool $dryRun, int $parallel, ?string $autoBranch): void
+    private function renderHeader(OutputInterface $output, int $count, bool $dryRun, int $parallel, ?string $autoBranch, ?string $npm = null): void
     {
         $output->writeln(sprintf(
             '<info>🍃 Orchard – updating %d project(s)%s%s</info>',
@@ -373,6 +437,10 @@ class UpdateCommand extends ProjectCommand
                 $dryRun ? 'Auto-branch (would create)' : 'Auto-branch enabled',
                 $autoBranch,
             ));
+        }
+
+        if ($npm !== null) {
+            $output->writeln(sprintf('   <comment>Then "%s" in projects with a package-lock.json</comment>', NpmUpdater::command($npm)));
         }
 
         $output->writeln('');

@@ -30,6 +30,7 @@ class UpdateOrchestrator
         private readonly GitBranchManager $branchManager,
         private readonly LockFileComparer $lockFiles,
         private readonly ?WorktreeManager $worktrees = null,
+        private readonly NpmUpdater $npmUpdater = new NpmUpdater(),
     ) {}
 
     /**
@@ -45,6 +46,8 @@ class UpdateOrchestrator
      * @param bool          $worktree Update in a separate copy of each repository, for a pull request into the
      *                                checked out branch. The project folder and its uncommitted changes stay untouched.
      * @param string|null   $base Branch for the pull request, instead of the checked out one
+     * @param string|null   $npm  Also update npm packages after Composer: NpmUpdater::FIX or NpmUpdater::UPDATE
+     * @param list<string>  $npmOnly Paths of projects where only npm needs to run
      * @return list<UpdateResult>
      */
     public function run(
@@ -59,6 +62,8 @@ class UpdateOrchestrator
         bool $trackFiles = false,
         bool $worktree = false,
         ?string $base = null,
+        ?string $npm = null,
+        array $npmOnly = [],
     ): array {
         if ($worktree && $this->worktrees === null) {
             throw new \LogicException('Updating in a separate copy needs a WorktreeManager');
@@ -79,23 +84,32 @@ class UpdateOrchestrator
                 unset($queue[$index]);
 
                 $targets = $packages[$project->path] ?? [];
-                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $worktree, $base, $repoBlock);
+                $onlyNpm = $npm !== null && in_array($project->path, $npmOnly, true);
+                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $worktree, $base, $repoBlock, $npm, $onlyNpm);
 
                 if ($started instanceof UpdateResult) {
                     $results[$index] = $started->with(packages: $targets);
                     $listener?->finished($results[$index]);
                 } else {
                     $running[$index] = [
-                        'project'  => $project,
-                        'process'  => $started['process'],
-                        'path'     => $started['path'],
-                        'start'    => microtime(true),
-                        'before'   => $started['before'],
-                        'packages' => $targets,
-                        'check'    => null,
-                        'checks'   => $checks,
-                        'nested'   => $trackFiles ? $this->nestedProjects($project, $projects) : null,
-                        'files'    => [],
+                        'project'   => $project,
+                        'process'   => $started['process'],
+                        'path'      => $started['path'],
+                        'start'     => microtime(true),
+                        'before'    => $started['before'],
+                        'npmBefore' => $started['npmBefore'],
+                        // npm runs after Composer, or alone
+                        'npm'       => $started['npm'],
+                        'npmMode'   => $npm,
+                        'npmAlone'  => $started['step'] === 'npm',
+                        'npmFiles'  => null,
+                        'step'      => $started['step'],
+                        'warning'   => null,
+                        'packages'  => $targets,
+                        'check'     => null,
+                        'checks'    => $checks,
+                        'nested'    => $trackFiles ? $this->nestedProjects($project, $projects) : null,
+                        'files'     => [],
                     ];
                 }
             }
@@ -159,7 +173,7 @@ class UpdateOrchestrator
      *
      * @param list<string> $packages
      * @param array<string, array{status: UpdateStatus, reason: string, error: string}|null> $repoBlock
-     * @return UpdateResult|array{process: Process, path: string, before: array<string, string>}
+     * @return UpdateResult|array{process: Process, path: string, before: array<string, string>, npmBefore: array<string, string>|null, npm: bool, step: string}
      */
     private function start(
         Project $project,
@@ -170,6 +184,8 @@ class UpdateOrchestrator
         bool $worktree,
         ?string $base,
         array &$repoBlock,
+        ?string $npm,
+        bool $onlyNpm,
     ): array|UpdateResult {
         $branch = null;
 
@@ -218,11 +234,27 @@ class UpdateOrchestrator
                 $this->worktrees->copyEnvironment($project->path, $path);
             }
 
-            $before  = $this->lockFiles->snapshot($path);
-            $process = $this->composerRunner->createUpdateProcess($path, $timeout, $packages);
+            $usesNpm = $npm !== null && $this->npmUpdater->applies($path);
+
+            if ($onlyNpm && !$usesNpm) {
+                return UpdateResult::success($project, 0.0, '', $branch);
+            }
+
+            $before    = $this->lockFiles->snapshot($path);
+            $npmBefore = $usesNpm ? $this->lockFiles->npmSnapshot($path) : null;
+            $process   = $onlyNpm
+                ? $this->npmUpdater->createProcess($path, (string) $npm, $timeout)
+                : $this->composerRunner->createUpdateProcess($path, $timeout, $packages);
             $process->start();
 
-            return ['process' => $process, 'path' => $path, 'before' => $before];
+            return [
+                'process'   => $process,
+                'path'      => $path,
+                'before'    => $before,
+                'npmBefore' => $npmBefore,
+                'npm'       => $usesNpm && !$onlyNpm,
+                'step'      => $onlyNpm ? 'npm' : 'composer',
+            ];
         } catch (ProcessException $e) {
             return UpdateResult::failed(
                 $project,
@@ -332,7 +364,11 @@ class UpdateOrchestrator
         return array_values(array_map(static function (array $job): RunningUpdate {
             // Composer reports what it is doing on stderr
             $lines    = explode("\n", trim($job['process']->getErrorOutput()));
-            $activity = $job['check'] !== null ? 'Checking: ' . $job['check'] : trim(end($lines));
+            $activity = match (true) {
+                $job['check'] !== null => 'Checking: ' . $job['check'],
+                $job['step'] === 'npm' => 'Running ' . NpmUpdater::command((string) $job['npmMode']),
+                default                => trim(end($lines)),
+            };
 
             return new RunningUpdate($job['project'], microtime(true) - $job['start'], $activity);
         }, $running));
@@ -345,6 +381,8 @@ class UpdateOrchestrator
      *
      * @param array{
      *     project: Project, process: Process, path: string, start: float, before: array<string, string>,
+     *     npmBefore: array<string, string>|null, npm: bool, npmMode: string|null, npmAlone: bool,
+     *     npmFiles: array<string, string|null>|null, step: string, warning: string|null,
      *     packages: list<string>, check: ?string, checks: list<string>,
      *     nested: list<string>|null, files: list<string>
      * } $job
@@ -362,21 +400,62 @@ class UpdateOrchestrator
                 return null;
             }
 
-            $failure = match (true) {
-                $process->isSuccessful() => null,
-                $check !== null          => 'Check failed: ' . $check,
-                default                  => sprintf('Composer exited with code %d', $process->getExitCode() ?? 1),
-            };
+            if ($check === null && $job['step'] === 'npm') {
+                ['failure' => $failure, 'warning' => $job['warning']] = $this->npmUpdater->outcome($process, (string) $job['npmMode']);
+            } else {
+                $failure = match (true) {
+                    $process->isSuccessful() => null,
+                    $check !== null          => 'Check failed: ' . $check,
+                    default                  => sprintf('Composer exited with code %d', $process->getExitCode() ?? 1),
+                };
+            }
         } catch (ProcessTimedOutException $e) {
             $seconds = (int) $e->getExceededTimeout();
-            $failure = $check !== null
-                ? sprintf('Check timed out after %ds: %s', $seconds, $check)
-                : sprintf('Timed out after %ds', $seconds);
+            $failure = match (true) {
+                $check !== null        => sprintf('Check timed out after %ds: %s', $seconds, $check),
+                $job['step'] === 'npm' => sprintf('npm timed out after %ds', $seconds),
+                default                => sprintf('Timed out after %ds', $seconds),
+            };
         }
 
-        $changes = $this->lockFiles->changesSince($job['before'], $job['path']);
         $output  = $process->getOutput();
         $error   = $process->getErrorOutput();
+
+        // npm runs once Composer has succeeded
+        if ($failure === null && $job['npm']) {
+            try {
+                $job['npm']      = false;
+                $job['step']     = 'npm';
+                $job['npmFiles'] = $this->npmUpdater->saveFiles($job['path']);
+                $job['process']  = $this->npmUpdater->createProcess($job['path'], (string) $job['npmMode'], $timeout);
+                $job['process']->start();
+
+                return null;
+            } catch (ProcessException $e) {
+                $failure = 'Could not start npm';
+                $error   = $e->getMessage();
+            }
+        }
+
+        // A failure of npm does not undo Composer's update, but none of npm's changes are kept
+        if ($failure !== null && $check === null && $job['step'] === 'npm' && !$job['npmAlone']) {
+            $this->npmUpdater->restoreFiles($job['path'], $job['npmFiles'] ?? []);
+
+            $detail         = NpmUpdater::firstError($error);
+            $job['warning'] = sprintf(
+                'npm failed, so JavaScript packages were not updated: %s%s',
+                $failure,
+                $detail !== null ? ' (' . $detail . ')' : '',
+            );
+            $failure = null;
+            $output  = '';
+            $error   = '';
+        }
+
+        $changes = [
+            ...$this->lockFiles->changesSince($job['before'], $job['path']),
+            ...($job['npmBefore'] !== null ? $this->lockFiles->npmChangesSince($job['npmBefore'], $job['path']) : []),
+        ];
 
         // Checks can leave files behind, so this must happen before they run
         if ($failure === null && $check === null && $job['nested'] !== null) {
@@ -393,7 +472,8 @@ class UpdateOrchestrator
             $next = $changes !== [] ? array_shift($job['checks']) : null;
 
             if ($next === null) {
-                return UpdateResult::success($project, microtime(true) - $job['start'], $output, $branch, $changes);
+                return UpdateResult::success($project, microtime(true) - $job['start'], $output, $branch, $changes)
+                    ->with(warning: $job['warning']);
             }
 
             try {

@@ -248,10 +248,11 @@ class Reporter
                 'base'         => $r->base,
                 'other_files'  => $r->otherFiles,
                 'changes'      => array_map(static fn (PackageChange $c) => [
-                    'name'   => $c->name,
-                    'from'   => $c->from,
-                    'to'     => $c->to,
-                    'direct' => $c->direct,
+                    'name'    => $c->name,
+                    'from'    => $c->from,
+                    'to'      => $c->to,
+                    'direct'  => $c->direct,
+                    'manager' => $c->manager,
                 ], $r->changes),
                 'error'        => $r->errorDetail() !== '' ? $r->errorDetail() : null,
             ], $results),
@@ -825,10 +826,13 @@ class Reporter
                 continue;
             }
 
+            // npm package names can look like Composer's, such as @vue/compiler-sfc
+            $name = $change->manager === PackageChange::NPM ? $change->name . ' <fg=gray>(npm)</>' : $change->name;
+
             $output->writeln('      ' . match (null) {
-                $change->from => sprintf('%s <info>%s</info> (added)', $change->name, $change->to),
-                $change->to   => sprintf('%s <comment>%s</comment> (removed)', $change->name, $change->from),
-                default       => sprintf('%s %s → <info>%s</info>', $change->name, $change->from, $change->to),
+                $change->from => sprintf('%s <info>%s</info> (added)', $name, $change->to),
+                $change->to   => sprintf('%s <comment>%s</comment> (removed)', $name, $change->from),
+                default       => sprintf('%s %s → <info>%s</info>', $name, $change->from, $change->to),
             });
         }
 

@@ -19,6 +19,14 @@ use Symfony\Component\Process\Process;
 class GitPublisher
 {
     private const SUBJECT = 'chore(deps): update Composer dependencies';
+    private const SUBJECTS = [
+        'composer' => self::SUBJECT,
+        'npm'      => 'chore(deps): update npm dependencies',
+        'both'     => 'chore(deps): update Composer and npm dependencies',
+    ];
+
+    // Lock files that the updates write, and that need no mention
+    private const LOCK_FILES = ['composer.lock', 'package-lock.json', 'package.json'];
 
     private const MAX_LISTED_FILES = 20;
 
@@ -112,7 +120,10 @@ class GitPublisher
         try {
             $root   = $this->gitGuard->getRoot($result->path()) ?? $result->path();
             $prefix = $this->run(['git', 'rev-parse', '--show-prefix'], $result->path());
-            $result = $result->with(otherFiles: array_values(array_diff($result->files, [$prefix . 'composer.lock'])));
+            $result = $result->with(otherFiles: array_values(array_diff(
+                $result->files,
+                array_map(static fn (string $file) => $prefix . $file, self::LOCK_FILES),
+            )));
 
             $this->run(
                 ['git', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'],
@@ -217,7 +228,7 @@ class GitPublisher
 
         [$title, $body] = count($commits) === 1
             ? [$commits[0][0], $commits[0][1] ?? '']
-            : [self::SUBJECT, implode("\n\n", array_map(
+            : [$this->combinedSubject(array_column($commits, 0)), implode("\n\n", array_map(
                 static fn (array $commit) => '### ' . $commit[0] . "\n\n" . ($commit[1] ?? ''),
                 $commits,
             ))];
@@ -235,15 +246,38 @@ class GitPublisher
 
     private function commitMessage(UpdateResult $result, string $root): string
     {
-        $subject = realpath($result->path()) === realpath($root)
-            ? self::SUBJECT
-            : self::SUBJECT . ' in ' . $result->project->name;
+        $managers = array_unique(array_column($result->changes, 'manager'));
+        $kind     = count($managers) > 1 ? 'both' : ($managers === [PackageChange::NPM] ? 'npm' : 'composer');
+        $subject  = realpath($result->path()) === realpath($root)
+            ? self::SUBJECTS[$kind]
+            : self::SUBJECTS[$kind] . ' in ' . $result->project->name;
 
-        $changes = array_map(static fn (PackageChange $change) => '- ' . match (null) {
+        $line = static fn (PackageChange $change) => '- ' . match (null) {
             $change->from => sprintf('%s: added %s', $change->name, $change->to),
             $change->to   => sprintf('%s: removed %s', $change->name, $change->from),
             default       => sprintf('%s: %s → %s', $change->name, $change->from, $change->to),
-        }, $result->changes);
+        };
+
+        $composer = array_filter($result->changes, static fn (PackageChange $change) => $change->manager === PackageChange::COMPOSER);
+        $npm      = array_filter($result->changes, static fn (PackageChange $change) => $change->manager === PackageChange::NPM);
+        $changes  = array_map($line, $composer);
+
+        if ($npm !== []) {
+            // npm locks hundreds of packages, so only the project's own are listed
+            $direct   = array_filter($npm, static fn (PackageChange $change) => $change->direct);
+            $indirect = count($npm) - count($direct);
+
+            if ($composer !== []) {
+                $changes[] = '';
+                $changes[] = 'npm:';
+            }
+
+            array_push($changes, ...array_map($line, $direct));
+
+            if ($indirect > 0) {
+                $changes[] = sprintf('- %d other npm package(s)', $indirect);
+            }
+        }
 
         $files = array_map(
             static fn (string $file) => '- ' . $file,
@@ -262,6 +296,19 @@ class GitPublisher
         $sections = array_filter([$subject, implode("\n", $changes), implode("\n", $files)]);
 
         return implode("\n\n", $sections) . "\n";
+    }
+
+    /**
+     * A title for several commits, which can each name their own project.
+     *
+     * @param list<string> $subjects
+     */
+    private function combinedSubject(array $subjects): string
+    {
+        $hasNpm      = array_filter($subjects, static fn (string $s) => str_contains($s, 'npm')) !== [];
+        $hasComposer = array_filter($subjects, static fn (string $s) => str_contains($s, 'Composer')) !== [];
+
+        return self::SUBJECTS[$hasNpm && $hasComposer ? 'both' : ($hasNpm ? 'npm' : 'composer')];
     }
 
     private function failed(UpdateResult $result, string $reason, ProcessException $e): UpdateResult
