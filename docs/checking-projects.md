@@ -86,10 +86,15 @@ orchard audit       # Known vulnerabilities, most severe first
 
 `outdated` and `audit` read the versions in `composer.lock`, so a project's packages don't need to be installed.
 
-`audit` shows the five most severe problems of each project. Add `-v` to list all of them, with affected versions and links.
+`audit` checks Composer packages, and JavaScript packages with npm. It shows the five most severe problems of each, separately. Add `-v` to list all of them, with affected versions and links.
 
 - Packages that Composer lists as malware are reported too.
 - Abandoned packages are mentioned, but don't count as a problem.
 - Advisories that a project ignores in its `composer.json` stay ignored.
+
+JavaScript packages are read from `package-lock.json`, so `node_modules` doesn't need to be installed.
+- **Only npm is supported.** Projects that use Yarn, pnpm or Bun are listed as not checked. Yarn 1 has its own audit, but it relies on a service that npm retired, and finds nothing.
+- **Without npm on your computer**, Orchard says so and only checks Composer packages.
+- **`--no-npm`** checks only Composer packages.
 
 For scripts and CI, see [Automation](automation.md).

@@ -32,7 +32,7 @@ orchard update -n --security --check="php artisan test" --pull-request
 Code `1` means one of these:
 - An update, a check, a commit or a pull request failed
 - Vulnerabilities remain after `update --security`
-- `audit` found vulnerabilities, or could not check a project
+- `audit` found vulnerabilities in Composer or npm packages, or could not check a project. Projects that npm doesn't support, and computers without npm, don't count
 - `self-update` failed
 
 So `orchard audit` can fail a CI job on its own.
@@ -44,7 +44,7 @@ So `orchard audit` can fail a CI job on its own.
 This lists the vulnerable projects with [jq](https://jqlang.org):
 
 ```bash
-orchard audit --json | jq -r '.[] | select(.vulnerabilities != []) | .project'
+orchard audit --json | jq -r '.[] | select(.vulnerabilities != [] or (.npm.vulnerabilities // []) != []) | .project'
 ```
 
 ### `scan` and `status`
@@ -73,8 +73,11 @@ A list with one entry per project:
 | :--- | :--- |
 | `project`, `path` | Directory name and full path |
 | `failed`, `error` | Whether the check failed, and why |
-| `vulnerabilities` | List of `package`, `version`, `severity`, `title`, `id`, `affected_versions`, `link` |
+| `vulnerabilities` | Composer packages: list of `package`, `version`, `severity`, `title`, `id`, `affected_versions`, `link` |
 | `abandoned` | List of `package`, `replacement` |
+| `npm` | JavaScript packages: `checked`, `reason` (why not), `failed`, `error` and `vulnerabilities` as above. `null` if the project has no `package.json`, or if npm was not used |
+
+npm's severity `moderate` is reported as `medium`, and `info` as `low`, so that both use the same words.
 
 ### `update`
 

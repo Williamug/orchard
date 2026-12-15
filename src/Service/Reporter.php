@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Service;
 
 use Orchard\DTO\AuditResult;
+use Orchard\DTO\NpmAuditResult;
 use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
@@ -430,20 +431,60 @@ class Reporter
     // Audit reporting
     // -------------------------------------------------------------------------
 
-    public function renderAuditResult(OutputInterface $output, AuditResult $result): void
+    public function renderAuditResult(OutputInterface $output, AuditResult $result, ?NpmAuditResult $npm = null): void
     {
         $name = sprintf('<options=bold>%s</>', $result->project->name);
 
-        if ($result->error !== null) {
-            $output->writeln(sprintf('  <comment>%s</comment> %s — could not be checked', self::ICON_SKIPPED, $name));
-            $this->renderErrorDetail($output, $result->error);
-        } elseif ($result->findings !== []) {
-            $output->writeln(sprintf('  <error>%s</error> %s — %d known problem(s)', self::ICON_FAILED, $name, count($result->findings)));
-            $this->renderFindings($output, $result->findings);
-        } else {
-            $output->writeln(sprintf('  <info>%s</info> %s — no known vulnerabilities', self::ICON_SUCCESS, $name));
+        if ($npm === null) {
+            if ($result->error !== null) {
+                $output->writeln(sprintf('  <comment>%s</comment> %s — could not be checked', self::ICON_SKIPPED, $name));
+                $this->renderErrorDetail($output, $result->error);
+            } elseif ($result->findings !== []) {
+                $output->writeln(sprintf('  <error>%s</error> %s — %d known problem(s)', self::ICON_FAILED, $name, count($result->findings)));
+                $this->renderFindings($output, $result->findings);
+            } else {
+                $output->writeln(sprintf('  <info>%s</info> %s — no known vulnerabilities', self::ICON_SUCCESS, $name));
+            }
+
+            $this->renderAbandoned($output, $result);
+
+            return;
         }
 
+        $output->writeln(match (true) {
+            $result->findings !== [] || $npm->findings !== [] => sprintf('  <error>%s</error> %s', self::ICON_FAILED, $name),
+            $result->error !== null || $npm->error !== null    => sprintf('  <comment>%s</comment> %s', self::ICON_SKIPPED, $name),
+            default                                            => sprintf('  <info>%s</info> %s', self::ICON_SUCCESS, $name),
+        });
+
+        $this->renderAuditPart($output, 'Composer', $result->findings, $result->error);
+        $this->renderAbandoned($output, $result);
+
+        if ($npm->checked()) {
+            $this->renderAuditPart($output, 'npm', $npm->findings, $npm->error);
+        } else {
+            $output->writeln(sprintf('    <fg=gray>npm: %s</>', OutputFormatter::escape($npm->notChecked ?? '')));
+        }
+    }
+
+    /**
+     * @param list<SecurityFinding> $findings
+     */
+    private function renderAuditPart(OutputInterface $output, string $label, array $findings, ?string $error): void
+    {
+        if ($error !== null) {
+            $output->writeln(sprintf('    <comment>%s: could not be checked</comment>', $label));
+            $this->renderErrorDetail($output, $error);
+        } elseif ($findings !== []) {
+            $output->writeln(sprintf('    <error>%s: %d known problem(s)</error>', $label, count($findings)));
+            $this->renderFindings($output, $findings);
+        } else {
+            $output->writeln(sprintf('    <info>%s: no known vulnerabilities</info>', $label));
+        }
+    }
+
+    private function renderAbandoned(OutputInterface $output, AuditResult $result): void
+    {
         foreach ($result->abandoned as $package => $replacement) {
             $output->writeln(sprintf(
                 '      <comment>%s is abandoned%s</comment>',
@@ -454,12 +495,26 @@ class Reporter
     }
 
     /**
-     * @param list<AuditResult> $results
+     * @param list<AuditResult>          $results
+     * @param array<int, NpmAuditResult> $npm By the index of the project in $results
      */
-    public function renderAuditSummary(OutputInterface $output, array $results): void
+    public function renderAuditSummary(OutputInterface $output, array $results, array $npm = []): void
     {
-        $passed     = count(array_filter($results, static fn (AuditResult $r) => $r->passed()));
-        $vulnerable = count(array_filter($results, static fn (AuditResult $r) => $r->findings !== []));
+        $passed = $vulnerable = $notChecked = 0;
+
+        foreach ($results as $index => $result) {
+            $other = $npm[$index] ?? null;
+
+            if ($result->findings !== [] || ($other !== null && $other->findings !== [])) {
+                $vulnerable++;
+            } elseif ($result->passed() && ($other === null || $other->passed())) {
+                $passed++;
+            }
+
+            if ($other !== null && !$other->checked()) {
+                $notChecked++;
+            }
+        }
 
         $output->writeln('');
         $output->writeln(sprintf('<options=bold>%s Orchard Summary</>', self::ICON_TREE));
@@ -467,40 +522,68 @@ class Reporter
         $output->writeln(sprintf('<info>%s %d without known vulnerabilities</info>', self::ICON_SUCCESS, $passed));
         $output->writeln(sprintf('<error>%s %d vulnerable</error>', self::ICON_FAILED, $vulnerable));
         $output->writeln(sprintf('<comment>%s %d could not be checked</comment>', self::ICON_SKIPPED, count($results) - $passed - $vulnerable));
+
+        if ($notChecked > 0) {
+            $output->writeln(sprintf('<fg=gray>%d project(s) with JavaScript packages that npm could not read</>', $notChecked));
+        }
+
         $output->writeln('');
     }
 
-    /**
-     * @param list<AuditResult> $results
-     */
-    public function renderAuditJson(OutputInterface $output, array $results): void
+    public function renderAuditJson(OutputInterface $output, array $results, ?array $npm = null): void
     {
-        $payload = array_map(static fn (AuditResult $r) => [
+        $payload = array_map(fn (AuditResult $r, int $index) => [
             'project'         => $r->project->name,
             'path'            => $r->project->path,
             'failed'          => $r->error !== null,
             'error'           => $r->error,
-            'vulnerabilities' => array_map(static fn (SecurityFinding $f) => [
-                'package'           => $f->package,
-                'version'           => $f->version,
-                'severity'          => $f->severity,
-                'title'             => $f->title,
-                'id'                => $f->id,
-                'affected_versions' => $f->affectedVersions,
-                'link'              => $f->link,
-            ], $r->findings),
+            'vulnerabilities' => $this->findingsJson($r->findings),
             'abandoned'       => array_map(
                 static fn (string $package, ?string $replacement) => ['package' => $package, 'replacement' => $replacement],
                 array_keys($r->abandoned),
                 $r->abandoned,
             ),
-        ], $results);
+            // Null if npm was not used, because it was turned off or is not installed
+            'npm'             => $npm === null ? null : $this->npmJson($npm[$index] ?? null),
+        ], $results, array_keys($results));
 
         $output->writeln(json_encode(
             $payload,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
         ));
     }
+
+    /**
+     * @param list<SecurityFinding> $findings
+     * @return list<array<string, string|null>>
+     */
+    private function findingsJson(array $findings): array
+    {
+        return array_map(static fn (SecurityFinding $f) => [
+            'package'           => $f->package,
+            'version'           => $f->version,
+            'severity'          => $f->severity,
+            'title'             => $f->title,
+            'id'                => $f->id,
+            'affected_versions' => $f->affectedVersions,
+            'link'              => $f->link,
+        ], $findings);
+    }
+
+    /**
+     * @return array<string, mixed>|null Null for projects without JavaScript packages
+     */
+    private function npmJson(?NpmAuditResult $result): ?array
+    {
+        return $result === null ? null : [
+            'checked'         => $result->checked(),
+            'reason'          => $result->notChecked,
+            'failed'          => $result->error !== null,
+            'error'           => $result->error,
+            'vulnerabilities' => $this->findingsJson($result->findings),
+        ];
+    }
+
 
     // -------------------------------------------------------------------------
     // Private helpers
