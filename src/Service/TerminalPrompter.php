@@ -6,6 +6,7 @@ namespace Orchard\Service;
 
 use Laravel\Prompts\ConfirmPrompt;
 use Laravel\Prompts\MultiSearchPrompt;
+use Laravel\Prompts\MultiSelectPrompt;
 use Laravel\Prompts\Prompt;
 use Orchard\DTO\Project;
 use Orchard\Exception\PromptCancelledException;
@@ -65,6 +66,26 @@ class TerminalPrompter implements Prompter
             static fn (int $index) => in_array('p' . $index, $selected, true),
             ARRAY_FILTER_USE_KEY,
         ));
+    }
+
+    public function selectPackageManagers(int $npmProjects, int $projects): array
+    {
+        $prompt = new MultiSelectPrompt(
+            label: 'What do you want to update?',
+            options: [
+                'composer' => 'Composer packages',
+                'npm'      => sprintf('npm packages (in %d of the %d selected projects)', $npmProjects, $projects),
+            ],
+            default: ['composer', 'npm'],
+            required: 'Choose at least one.',
+            hint: 'Use space to change a choice, enter to continue.',
+        );
+
+        try {
+            return array_values($prompt->prompt());
+        } catch (PromptCancelledException) {
+            return [];
+        }
     }
 
     public function confirm(string $question, bool $default): bool

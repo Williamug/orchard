@@ -98,6 +98,7 @@ class TerminalUi implements UpdateListener
             Action::REFRESH                 => $this->refresh(array_column($this->dashboard->rows, 'project')),
             Action::PREVIEW_UPDATE          => $this->preview(security: false),
             Action::PREVIEW_SECURITY_UPDATE => $this->preview(security: true),
+            Action::CHANGE_MANAGERS         => $this->preview($this->dashboard->security),
             Action::START_UPDATE            => $this->update(),
             default                         => null,
         };
@@ -109,26 +110,46 @@ class TerminalUi implements UpdateListener
         $packages = [];
         $excluded = [];
 
-        $npmOnly = [];
-        $npmMode = match (true) {
-            !$this->dashboard->npm => null,
-            $security              => NpmUpdater::FIX,
-            default                => NpmUpdater::UPDATE,
+        $npmOnly  = [];
+        $composer = $this->dashboard->updateComposer || !$this->dashboard->npm;
+        $npmMode  = match (true) {
+            !$this->dashboard->npm || !$this->dashboard->updateNpm => null,
+            $security                                              => NpmUpdater::FIX,
+            default                                                => NpmUpdater::UPDATE,
         };
+        $npm = new NpmUpdater();
 
         foreach ($this->dashboard->targets() as $row) {
-            $reason = match (true) {
-                !$security                         => null,
-                $row->audit === null               => 'NOT_CHECKED',
-                $row->audit->error !== null        => 'AUDIT_FAILED',
-                $row->vulnerablePackages() === []  => 'NOT_VULNERABLE',
-                default                            => null,
-            };
+            $hasNpm = $npmMode !== null && $npm->applies($row->project->path);
 
-            // Composer has nothing to fix, but npm has
-            if ($reason === 'NOT_VULNERABLE' && $npmMode !== null && ($row->npm?->findings ?? []) !== []) {
-                $reason    = null;
-                $npmOnly[] = $row->project->path;
+            if (!$composer) {
+                // Only npm runs
+                $reason = match (true) {
+                    !$hasNpm                   => 'NO_PACKAGE_LOCK',
+                    !$security                 => null,
+                    $row->npm === null         => 'NOT_CHECKED',
+                    $row->npm->error !== null  => 'AUDIT_FAILED',
+                    $row->npm->findings === [] => 'NOT_VULNERABLE',
+                    default                    => null,
+                };
+
+                if ($reason === null) {
+                    $npmOnly[] = $row->project->path;
+                }
+            } else {
+                $reason = match (true) {
+                    !$security                         => null,
+                    $row->audit === null               => 'NOT_CHECKED',
+                    $row->audit->error !== null        => 'AUDIT_FAILED',
+                    $row->vulnerablePackages() === []  => 'NOT_VULNERABLE',
+                    default                            => null,
+                };
+
+                // Composer has nothing to fix, but npm has
+                if ($reason === 'NOT_VULNERABLE' && $hasNpm && ($row->npm?->findings ?? []) !== []) {
+                    $reason    = null;
+                    $npmOnly[] = $row->project->path;
+                }
             }
 
             if ($reason !== null) {
@@ -138,13 +159,14 @@ class TerminalUi implements UpdateListener
 
             $projects[] = $row->project;
 
-            if ($security && $row->vulnerablePackages() !== []) {
+            if ($security && $composer && $row->vulnerablePackages() !== []) {
                 $packages[$row->project->path] = $row->vulnerablePackages();
             }
         }
 
-        $this->dashboard->npmMode = $npmMode;
-        $this->dashboard->npmOnly = $npmOnly;
+        $this->dashboard->npmMode  = $npmMode;
+        $this->dashboard->npmOnly  = $npmOnly;
+        $this->dashboard->security = $security;
         $this->dashboard->confirm([
             ...$this->orchestrator->run(
                 $projects,

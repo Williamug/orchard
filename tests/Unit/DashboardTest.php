@@ -179,6 +179,34 @@ class DashboardTest extends TestCase
         self::assertStringContainsString('PHP 8.2      security fixes only, until 31 Dec 2026 (the lowest version composer.json allows)', $screen);
     }
 
+    public function testComposerAndNpmCanBeTurnedOffButNotBoth(): void
+    {
+        $dashboard = new Dashboard([$this->project('api')], npm: true);
+        $dashboard->confirm([UpdateResult::dryRun($this->project('api'))]);
+        $this->dashboard = $dashboard;
+
+        self::assertStringContainsString('◼ 1 Composer packages   ◼ 2 npm packages', $this->render());
+
+        self::assertSame(Action::CHANGE_MANAGERS, $dashboard->handleKey('1'));
+        self::assertFalse($dashboard->updateComposer);
+        // npm is the only one left
+        self::assertNull($dashboard->handleKey('2'));
+        self::assertTrue($dashboard->updateNpm);
+        self::assertStringContainsString('◻ 1 Composer packages   ◼ 2 npm packages', $this->render());
+
+        self::assertSame(Action::CHANGE_MANAGERS, $dashboard->handleKey('1'));
+        self::assertSame(Action::CHANGE_MANAGERS, $dashboard->handleKey('2'));
+        self::assertSame([true, false], [$dashboard->updateComposer, $dashboard->updateNpm]);
+    }
+
+    public function testNoChoiceWithoutNpm(): void
+    {
+        $this->dashboard->confirm([UpdateResult::dryRun($this->project('api'))]);
+
+        self::assertStringNotContainsString('Composer packages', $this->render());
+        self::assertNull($this->dashboard->handleKey('1'));
+    }
+
     public function testDetails(): void
     {
         $api = $this->project('api');

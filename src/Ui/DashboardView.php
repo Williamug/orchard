@@ -132,7 +132,7 @@ class DashboardView
             $support === null                                                  => '',
             $support->state === SupportState::ENDED                            => self::RED,
             $support->endsSoon || $support->state === SupportState::SECURITY => self::YELLOW,
-            default                                                            => '',
+            default           => '',
         };
     }
 
@@ -316,13 +316,28 @@ class DashboardView
         $count = count($dashboard->updatable());
         $lines = [Line::format($width, [$count > 0 ? sprintf('  Update %d project(s)?', $count) : '  Nothing to update', self::BOLD]), ''];
 
+        if ($dashboard->npm) {
+            $choice  = fn (bool $on, string $key, string $label) => [sprintf('%s %s %s   ', $on ? '◼' : '◻', $key, $label), $on ? self::CYAN : self::GRAY];
+            $lines[] = Line::format(
+                $width,
+                '  ',
+                $choice($dashboard->updateComposer, '1', 'Composer packages'),
+                $choice($dashboard->updateNpm, '2', 'npm packages'),
+            );
+            $lines[] = '';
+        }
+
         foreach ($dashboard->preview as $result) {
             if ($result->reason === UpdateResult::DRY_RUN) {
                 $lines[] = Line::format(
                     $width,
                     ['  → ', self::GREEN],
                     $result->project->name,
-                    ['  ' . ($result->packages !== [] ? implode(', ', $result->packages) : 'all packages'), self::GRAY],
+                    ['  ' . match (true) {
+                        $result->packages !== []                                    => implode(', ', $result->packages),
+                        in_array($result->project->path, $dashboard->npmOnly, true) => 'npm packages only',
+                        default                                                     => 'all packages',
+                    }, self::GRAY],
                 );
             } else {
                 $lines[] = Line::format(
@@ -430,13 +445,14 @@ class DashboardView
     private function explain(?string $reason): string
     {
         return match ($reason) {
-            'DIRTY_GIT'      => 'it has uncommitted changes',
-            'NOT_GIT_REPO'   => 'it is not in a git repository',
-            'BRANCH_EXISTS'  => 'the update branch already exists',
-            'NOT_VULNERABLE' => 'no known vulnerabilities in Composer packages',
-            'NOT_CHECKED'    => 'it has not been checked for vulnerabilities yet',
-            'AUDIT_FAILED'   => 'it could not be checked for vulnerabilities',
-            default          => (string) $reason,
+            'DIRTY_GIT'       => 'it has uncommitted changes',
+            'NOT_GIT_REPO'    => 'it is not in a git repository',
+            'BRANCH_EXISTS'   => 'the update branch already exists',
+            'NOT_VULNERABLE'  => 'no known vulnerabilities to fix',
+            'NO_PACKAGE_LOCK' => 'it has no package-lock.json',
+            'NOT_CHECKED'     => 'it has not been checked for vulnerabilities yet',
+            'AUDIT_FAILED'    => 'it could not be checked for vulnerabilities',
+            default           => (string) $reason,
         };
     }
 
@@ -474,7 +490,7 @@ class DashboardView
             $dashboard->isUpdating             => '↑↓ scroll   ctrl+c stop',
             $dashboard->view === View::UPDATE  => '↑↓ scroll   enter back to the list',
             $dashboard->view === View::CONFIRM => $dashboard->updatable() !== []
-                ? 'enter update   esc cancel   ↑↓ scroll'
+                ? ($dashboard->npm ? 'enter update   1 2 choose   esc cancel   ↑↓ scroll' : 'enter update   esc cancel   ↑↓ scroll')
                 : 'enter back to the list',
             $dashboard->view === View::DETAILS => $width < 80
                 ? 'u update   s security fixes   esc back'

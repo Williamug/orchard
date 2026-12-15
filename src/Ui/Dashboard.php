@@ -35,6 +35,13 @@ final class Dashboard
     /** How npm updates the previewed projects: NpmUpdater::FIX, NpmUpdater::UPDATE, or null if it does not */
     public ?string $npmMode = null;
 
+    /** Whether the preview only fixes known vulnerabilities */
+    public bool $security = false;
+
+    /** What the preview updates. Both start on, and at least one stays on. */
+    public bool $updateComposer = true;
+    public bool $updateNpm      = true;
+
     /** @var list<string> Paths of previewed projects where only npm has something to fix */
     public array $npmOnly = [];
 
@@ -51,7 +58,7 @@ final class Dashboard
     /**
      * @param list<Project> $projects
      * @param list<string>  $checks Commands that run after each update
-     * @param bool          $npm    Whether updates include npm packages
+     * @param bool          $npm    Whether npm can update packages, so that it can be chosen
      */
     public function __construct(
         array $projects,
@@ -284,6 +291,19 @@ final class Dashboard
 
         if (in_array($key, [Key::ENTER, 'y'], true) && $this->updatable() !== []) {
             return Action::START_UPDATE;
+        }
+
+        // Turning one off is only possible while the other is on
+        if ($this->npm && $key === '1' && ($this->updateNpm || !$this->updateComposer)) {
+            $this->updateComposer = !$this->updateComposer;
+
+            return Action::CHANGE_MANAGERS;
+        }
+
+        if ($this->npm && $key === '2' && ($this->updateComposer || !$this->updateNpm)) {
+            $this->updateNpm = !$this->updateNpm;
+
+            return Action::CHANGE_MANAGERS;
         }
 
         $this->handleScrollKey($key);
