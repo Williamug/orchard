@@ -18,6 +18,11 @@ class ProjectScanner
      */
     private const IGNORED_DIRECTORIES = ['vendor', 'node_modules'];
 
+    /**
+     * Laravel projects in here are examples that a project's tests use.
+     */
+    private const TEST_DIRECTORIES = ['tests', 'Tests'];
+
     public function __construct(
         private readonly LaravelDetector $detector,
         private readonly GitGuard $gitGuard,
@@ -31,7 +36,7 @@ class ProjectScanner
      */
     public function scan(string $basePath, bool $recursive = false, array $exclude = []): array
     {
-        $projects = [];
+        $paths = [];
         $depth    = $recursive ? '>= 0' : '<= 1';
 
         $finder = (new Finder())
@@ -63,7 +68,15 @@ class ProjectScanner
                 continue;
             }
 
-            $projects[] = $this->inspect($projectPath, $projectName);
+            $paths[$projectPath] = $projectName;
+        }
+
+        $projects = [];
+
+        foreach ($paths as $path => $name) {
+            if (!$this->isTestExample($path, array_keys($paths))) {
+                $projects[] = $this->inspect($path, $name);
+            }
         }
 
         return $projects;
@@ -84,6 +97,27 @@ class ProjectScanner
             isGitRepo: $isGitRepo,
             isGitClean: $isGitRepo && $this->gitGuard->isClean($path),
         );
+    }
+
+    /**
+     * @param list<string> $projectPaths
+     */
+    private function isTestExample(string $path, array $projectPaths): bool
+    {
+        foreach ($projectPaths as $projectPath) {
+            $base = rtrim($projectPath, '/\\');
+
+            // Finder can mix both separators on Windows
+            if (str_starts_with($path, $base) && in_array($path[strlen($base)] ?? '', ['/', '\\'], true)) {
+                $first = strtok(substr($path, strlen($base) + 1), '/\\');
+
+                if (in_array($first, self::TEST_DIRECTORIES, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
