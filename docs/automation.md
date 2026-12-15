@@ -34,13 +34,14 @@ Code `1` means one of these:
 - Vulnerabilities remain after `update --security`
 - With `update --npm`, npm failed or could not fix every vulnerability
 - `audit` found vulnerabilities in Composer or npm packages, or could not check a project. Projects that npm doesn't support, and computers without npm, don't count
+- `check` found something new since the last check
 - `self-update` failed
 
 So `orchard audit` can fail a CI job on its own.
 
 ## JSON output
 
-`scan`, `status`, `outdated`, `audit` and `update` accept `--json`. If the command cannot run, the output is `{"error": "…"}` and the exit code is `2`.
+`scan`, `status`, `outdated`, `audit`, `check` and `update` accept `--json`. If the command cannot run, the output is `{"error": "…"}` and the exit code is `2`.
 
 This lists the vulnerable projects with [jq](https://jqlang.org):
 
@@ -120,6 +121,20 @@ The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`,
 | `other_files` | Committed files other than `composer.lock` |
 | `pull_request` | URL of the pull request, or `null` |
 | `base` | Branch that the pull request is for, or `null` |
+
+### `check`
+
+One object:
+
+| Field | Meaning |
+| :--- | :--- |
+| `checked_at` | When the check ran |
+| `first_check` | `true` the first time, when nothing is reported as new |
+| `projects`, `with_problems` | How many projects were checked, and how many have known problems |
+| `not_checked` | Projects that could not be checked, for example without a network |
+| `alerts` | One entry per project with something new: `project`, `path`, `severity` (the most severe new vulnerability, or `null`) and `problems`, a list of sentences |
+| `notified` | Whether a notification was shown |
+
 
 ---
 

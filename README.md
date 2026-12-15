@@ -42,6 +42,10 @@ Orchard is a command-line tool. It needs nothing installed in your projects, and
 
 <img src="docs/images/terminal-update.png" alt="The update preview in orchard ui: five example projects with the packages that will be updated, and three skipped because they have uncommitted changes">
 
+### Told when something new turns up
+
+`orchard schedule` checks every project once a day and shows a desktop notification when one has a new vulnerability, or when its Laravel or PHP version is about to lose security fixes. Only what is new is reported, once. See [Checking your projects](docs/checking-projects.md#every-day-with-notifications-schedule-and-check).
+
 ### Updates you can merge
 
 `orchard update` updates many projects in parallel, runs your checks, such as `php artisan test`, and can open a pull request for each project that passes, even while you are in the middle of other work. See [Updating your projects](docs/updating-projects.md).
@@ -102,6 +106,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 | See and update projects on one screen in the terminal | `orchard ui` |
 | List known vulnerabilities, in Composer and npm packages | `orchard audit` |
 | Find Laravel and PHP versions that no longer get security fixes | `orchard status` |
+| Get a notification when a project has a new vulnerability | `orchard schedule` |
 | List outdated packages | `orchard outdated` |
 | Choose projects and update them | `orchard update` |
 | Fix only known vulnerabilities | `orchard update --security` |

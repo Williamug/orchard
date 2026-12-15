@@ -7,6 +7,7 @@ Nothing on this page changes your projects, except updates that you confirm in `
 - [Which projects Orchard finds](#which-projects-orchard-finds)
 - [In your browser: `serve`](#in-your-browser-serve)
 - [On one screen in the terminal: `ui`](#on-one-screen-in-the-terminal-ui)
+- [Every day, with notifications: `schedule` and `check`](#every-day-with-notifications-schedule-and-check)
 - [As plain output: `status`, `outdated` and `audit`](#as-plain-output-status-outdated-and-audit)
 
 ## Which projects Orchard finds
@@ -86,6 +87,46 @@ Updates are shown first and need your confirmation. In this preview, `1` and `2`
 Updates follow your configuration, including `parallel`, `auto_branch` and `checks`. Failed projects stay selected, so you can press `u` to try again. Press `Ctrl+C` twice to stop running updates.
 
 To commit updates or open pull requests, use [`orchard update`](updating-projects.md) instead. The screen needs at least 60 × 10 characters, and is not available on Windows.
+
+## Every day, with notifications: `schedule` and `check`
+
+New vulnerabilities are published every week. Orchard can check your projects once a day and show a desktop notification when something new turns up, so you don't have to remember to look.
+
+```bash
+orchard schedule
+```
+
+From then on, Orchard checks every project at 9:00 and tells you about:
+
+- **New vulnerabilities** in Composer and npm packages, such as "billing-api: critical vulnerability in laravel/framework"
+- **Laravel and PHP versions** that will lose their security fixes within 90 days, and again when they have lost them
+
+Only what is new is reported: the first check notes what is already known, and each problem is reported once. A check that fails, for example without a network, reports nothing as new or as fixed. Open `orchard serve` to see everything, and fix vulnerabilities with [`orchard update --security`](updating-projects.md#only-known-vulnerabilities).
+
+| Option | Meaning |
+| :--- | :--- |
+| `--time=18:30` | Check at another time of day |
+| `--path=~/work` | Check another folder. By default, the job uses `base_path` from [your configuration](configuration.md), which it needs if you leave this out |
+| `--recursive`, `--exclude=demo`, `--no-npm` | Passed on to every check |
+| `--remove` | Stop the daily check |
+
+Run `orchard schedule` again to change the time or the options: it replaces the earlier job.
+
+| System | Runs with | If the computer is asleep or off at that time |
+| :--- | :--- | :--- |
+| macOS | launchd, in `~/Library/LaunchAgents` | Runs when the Mac wakes; skipped if it was off |
+| Linux | your crontab | Skipped. Notifications need `notify-send` (libnotify) |
+| Windows | Task Scheduler, as "Orchard check" | Skipped |
+
+Each check writes what it found to `~/.orchard/check.log` (not on Windows). Orchard keeps the last check's results in `~/.orchard/last-check.json`; delete it to start over.
+
+To check now, run the same check yourself:
+
+```bash
+orchard check
+```
+
+It prints and notifies only what is new since the last check. `--no-notify` leaves out the notification, and `--json` gives the result for scripts. Updating Orchard with `self-update` keeps the daily check, because it runs the same file.
 
 ## As plain output: `status`, `outdated` and `audit`
 
