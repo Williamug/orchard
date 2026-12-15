@@ -25,7 +25,7 @@ These options work with every command on this page, and with `update`:
 | `--recursive`, `-r` | Look in all subdirectories, not only the first level |
 | `--exclude=old-app,demo` | Ignore projects with these directory names |
 
-`vendor` and `node_modules` are never searched.
+`vendor` and `node_modules` are never searched. Projects inside another project's `tests` folder are ignored too, because they are examples for its tests.
 
 ## In your browser: `serve`
 

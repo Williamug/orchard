@@ -140,6 +140,29 @@ class ProjectScannerTest extends TestCase
         self::assertSame(['admin', 'api'], $names);
     }
 
+    public function testProjectsInTestsOfAnotherProjectAreIgnored(): void
+    {
+        $this->createLaravelProject('package-app');
+        $this->createLaravelProject('package-app/tests/Fixtures/sample-project');
+        $this->createLaravelProject('other-app/Tests/app');
+        $this->createLaravelProject('tests/real-app');
+
+        $names = array_column($this->scanner->scan($this->tmpDir, true), 'name');
+        sort($names);
+
+        self::assertSame(['app', 'package-app', 'real-app'], $names);
+    }
+
+    public function testBaseDirectoryTestsAreIgnored(): void
+    {
+        $this->createLaravelProject('my-app');
+        $this->createLaravelProject('my-app/tests/example');
+
+        $names = array_column($this->scanner->scan($this->tmpDir . '/my-app'), 'name');
+
+        self::assertSame(['my-app'], $names);
+    }
+
     // -------------------------------------------------------------------------
 
     private function createLaravelProject(string $name): void
