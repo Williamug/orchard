@@ -1,7 +1,9 @@
 {
   "name": "williamug/orchard",
-  "description": "Orchard is a lightweight PHP CLI tool for safe, centralized bulk dependency maintenance across multiple Laravel projects.",
-  "type": "project",
+  "description": "Keep all your Laravel projects up to date and secure, from one place.",
+  "type": "library",
+  "keywords": ["laravel", "composer", "npm", "dependencies", "security", "audit", "update", "cli"],
+  "homepage": "https://github.com/Williamug/orchard",
   "license": "MIT",
   "require": {
     "php": "^8.2",

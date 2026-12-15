@@ -21,6 +21,16 @@ sudo mv orchard.phar /usr/local/bin/orchard
 
 If you have a directory of your own in your `PATH`, such as `~/.local/bin`, you can use that instead. Then you need `sudo` neither now nor for updates.
 
+## With Composer
+
+If Composer's global `vendor/bin` directory is in your `PATH`:
+
+```bash
+composer global require williamug/orchard
+```
+
+Update it with `composer global update williamug/orchard`. `orchard self-update` is only for the downloaded file.
+
 ## Windows
 
 1. Create a directory for your command-line tools, such as `C:\bin`, and save [orchard.phar](https://github.com/Williamug/orchard/releases/latest/download/orchard.phar) there.

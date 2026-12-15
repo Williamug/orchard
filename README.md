@@ -2,6 +2,8 @@
 
 [![Tests](https://github.com/Williamug/orchard/actions/workflows/test.yml/badge.svg)](https://github.com/Williamug/orchard/actions/workflows/test.yml)
 [![Latest release](https://img.shields.io/github/v/release/Williamug/orchard)](https://github.com/Williamug/orchard/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Williamug/orchard/total?label=downloads)](https://github.com/Williamug/orchard/releases)
+[![Packagist downloads](https://img.shields.io/packagist/dt/williamug/orchard?label=packagist)](https://packagist.org/packages/williamug/orchard)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Keep all your Laravel projects up to date and secure, from one place.**
