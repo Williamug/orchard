@@ -121,7 +121,7 @@ class ReporterTest extends TestCase
         $text = $this->renderAudit($vulnerable);
         self::assertStringContainsString("✖ app  1 known problem\n\n  Composer   1 problem · 1 high\n    acme/a v1.0\n      HIGH      Flaw in <b>\n", $text);
         self::assertStringContainsString('acme/old is abandoned, use acme/new instead', $text);
-        self::assertStringContainsString('acme/gone is abandoned' . PHP_EOL, $text);
+        self::assertStringContainsString("acme/gone is abandoned\n", $text);
         self::assertStringNotContainsString('https://example.com/1', $text);
 
         $verbose = $this->renderAudit($vulnerable, OutputInterface::VERBOSITY_VERBOSE);
@@ -158,7 +158,7 @@ class ReporterTest extends TestCase
 
         self::assertStringContainsString(
             "  Composer   no known vulnerabilities\n\n  npm        2 problems · 1 critical · 1 high\n    shell-quote 1.8.4\n      CRITICAL  Command injection\n      HIGH      Another flaw\n",
-            $output->fetch(),
+            str_replace(PHP_EOL, "\n", $output->fetch()),
         );
     }
 
@@ -167,7 +167,7 @@ class ReporterTest extends TestCase
         $output = new BufferedOutput($verbosity);
         (new Reporter())->renderAuditResult($output, $result);
 
-        return $output->fetch();
+        return str_replace(PHP_EOL, "\n", $output->fetch());
     }
 
     public function testScanSeparatesGitStateFromPath(): void
