@@ -7,6 +7,7 @@ namespace Orchard\Ui;
 use Orchard\DTO\Project;
 use Orchard\DTO\UpdateResult;
 use Orchard\Exception\UpdateStoppedException;
+use Orchard\Service\NpmUpdater;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\UpdateListener;
 use Orchard\Service\UpdateOrchestrator;
@@ -108,6 +109,13 @@ class TerminalUi implements UpdateListener
         $packages = [];
         $excluded = [];
 
+        $npmOnly = [];
+        $npmMode = match (true) {
+            !$this->dashboard->npm => null,
+            $security              => NpmUpdater::FIX,
+            default                => NpmUpdater::UPDATE,
+        };
+
         foreach ($this->dashboard->targets() as $row) {
             $reason = match (true) {
                 !$security                         => null,
@@ -117,6 +125,12 @@ class TerminalUi implements UpdateListener
                 default                            => null,
             };
 
+            // Composer has nothing to fix, but npm has
+            if ($reason === 'NOT_VULNERABLE' && $npmMode !== null && ($row->npm?->findings ?? []) !== []) {
+                $reason    = null;
+                $npmOnly[] = $row->project->path;
+            }
+
             if ($reason !== null) {
                 $excluded[] = UpdateResult::skipped($row->project, $reason);
                 continue;
@@ -124,13 +138,22 @@ class TerminalUi implements UpdateListener
 
             $projects[] = $row->project;
 
-            if ($security) {
+            if ($security && $row->vulnerablePackages() !== []) {
                 $packages[$row->project->path] = $row->vulnerablePackages();
             }
         }
 
+        $this->dashboard->npmMode = $npmMode;
+        $this->dashboard->npmOnly = $npmOnly;
         $this->dashboard->confirm([
-            ...$this->orchestrator->run($projects, dryRun: true, autoBranchName: $this->dashboard->branch, packages: $packages),
+            ...$this->orchestrator->run(
+                $projects,
+                dryRun: true,
+                autoBranchName: $this->dashboard->branch,
+                packages: $packages,
+                npm: $npmMode,
+                npmOnly: $npmOnly,
+            ),
             ...$excluded,
         ]);
     }
@@ -158,6 +181,8 @@ class TerminalUi implements UpdateListener
                     array_column($updates, 'packages'),
                 )),
                 checks: $this->dashboard->checks,
+                npm: $this->dashboard->npmMode,
+                npmOnly: $this->dashboard->npmOnly,
             );
         } catch (UpdateStoppedException) {
             $names   = array_column(array_column($this->dashboard->running, 'project'), 'name');

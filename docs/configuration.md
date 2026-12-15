@@ -20,6 +20,7 @@ Orchard works without configuration. To save typing, put your defaults in a file
   "parallel": 4,
   "timeout": 300,
   "checks": ["php artisan test"],
+  "npm": false,
   "auto_branch": false,
   "branch_prefix": "chore/deps-update"
 }
@@ -31,8 +32,9 @@ Orchard works without configuration. To save typing, put your defaults in a file
 | `recursive` | Look in all subdirectories, not only the first level | `false` | `--recursive` turns it on |
 | `exclude` | Directory names of projects to ignore | `[]` | `--exclude` |
 | `parallel` | Projects to update at the same time, up to twice your CPU cores | `2` | `--parallel` |
-| `timeout` | Seconds allowed for each Composer command and each check. `0` means no limit | `0` | – |
+| `timeout` | Seconds allowed for each Composer or npm command and each check. `0` means no limit | `0` | – |
 | `checks` | [Commands that must succeed](updating-projects.md#running-tests-after-each-update) after each update | `[]` | `--check`, `--no-checks` |
+| `npm` | [Also update JavaScript packages](updating-projects.md#javascript-packages-too) with npm. Used by `update` and `ui` | `false` | `--npm`, `--no-npm` |
 | `auto_branch` | Create a branch for each update | `false` | `--auto-branch` turns it on |
 | `branch_prefix` | Start of the branch name. The date is added | `chore/orchard-update` | `--branch-prefix` |
 

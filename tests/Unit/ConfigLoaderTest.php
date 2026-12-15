@@ -37,10 +37,10 @@ class ConfigLoaderTest extends TestCase
         $config = $this->load('{
             "base_path": "/srv/sites", "parallel": 4, "recursive": true, "exclude": ["old"],
             "timeout": 300, "auto_branch": true, "branch_prefix": "chore/deps",
-            "checks": ["php artisan test"]
+            "checks": ["php artisan test"], "npm": true
         }');
 
-        self::assertEquals(new Config('/srv/sites', 4, true, ['old'], 300, true, 'chore/deps', ['php artisan test']), $config);
+        self::assertEquals(new Config('/srv/sites', 4, true, ['old'], 300, true, 'chore/deps', ['php artisan test'], true), $config);
     }
 
     public function testMissingSettingsKeepTheirDefaults(): void
@@ -90,6 +90,7 @@ class ConfigLoaderTest extends TestCase
             'exclude mixed list'  => ['{"exclude": ["app", 1]}', '"exclude" must be a list of project names'],
             'negative timeout'    => ['{"timeout": -1}', '"timeout" must be a whole number of seconds'],
             'auto_branch type'    => ['{"auto_branch": 1}', '"auto_branch" must be true or false'],
+            'npm type'            => ['{"npm": "yes"}', '"npm" must be true or false'],
             'checks string'       => ['{"checks": "php artisan test"}', '"checks" must be a list of commands'],
             'empty check'         => ['{"checks": [" "]}', '"checks" must be a list of commands'],
             'empty branch_prefix' => ['{"branch_prefix": ""}', '"branch_prefix" must be a branch name prefix'],

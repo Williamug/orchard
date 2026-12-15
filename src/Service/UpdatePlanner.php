@@ -88,8 +88,11 @@ class UpdatePlanner
             return $result;
         }
 
-        return $result->with(warning: $audit->error !== null
+        $warning = $audit->error !== null
             ? 'Could not check for remaining vulnerabilities: ' . $audit->error
-            : 'Still vulnerable: ' . implode(', ', array_unique(array_column($audit->findings, 'package'))));
+            : 'Still vulnerable: ' . implode(', ', array_unique(array_column($audit->findings, 'package')));
+
+        // Keeps a warning from npm
+        return $result->with(warning: $result->warning !== null ? $result->warning . "\n" . $warning : $warning);
     }
 }

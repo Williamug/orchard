@@ -21,6 +21,7 @@ use Orchard\Service\GitPublisher;
 use Orchard\Service\LaravelDetector;
 use Orchard\Service\LockFileComparer;
 use Orchard\Service\NpmAuditRunner;
+use Orchard\Service\NpmUpdater;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
@@ -56,7 +57,7 @@ class Application extends SymfonyApplication
         $this->addCommands([
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
-            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches, $worktrees), $worktrees),
+            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches, $worktrees), $worktrees, new NpmUpdater(), $npmRunner),
             new OutdatedCommand($configLoader, $scanner, $reporter, $outdated),
             new AuditCommand($configLoader, $scanner, $reporter, $auditRunner, $npmRunner),
             new UiCommand($configLoader, $scanner, $reporter, $orchestrator, $outdated, $auditRunner, $npmRunner),

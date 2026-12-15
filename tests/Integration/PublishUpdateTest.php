@@ -72,6 +72,41 @@ class PublishUpdateTest extends TestCase
         self::assertSame('1', $this->git($app, 'rev-list', '--count', 'origin/main..main'));
     }
 
+    public function testNpmChangesAreCommittedWithComposers(): void
+    {
+        $app = $this->createRepository('app', files: [
+            'package.json'      => '{"devDependencies": {"vite": "^5.0"}}',
+            'package-lock.json' => '{"packages": {"node_modules/vite": {"version": "5.0.0"}, "node_modules/esbuild": {"version": "0.19.0"}}}',
+        ]);
+        file_put_contents($this->tmpDir . '/npm', "#!/bin/sh\n[ \"\$1\" = update ] || exit 9\n"
+            . "echo '{\"packages\": {\"node_modules/vite\": {\"version\": \"5.4.0\"}, \"node_modules/esbuild\": {\"version\": \"0.21.0\"}}}' > package-lock.json\n");
+        chmod($this->tmpDir . '/npm', 0755);
+
+        [$exitCode, $projects] = $this->update(['--commit' => true, '--npm' => true]);
+
+        self::assertSame(0, $exitCode, json_encode($projects));
+        self::assertSame("composer.lock\npackage-lock.json\npublic/new file.js", $this->git($app, 'show', '--format=', '--name-only', 'HEAD'));
+        self::assertSame(
+            "chore(deps): update Composer and npm dependencies\n\n- acme/lib: 1.0 → 2.0\n\nnpm:\n- vite: 5.0.0 → 5.4.0\n- 1 other npm package(s)\n\n"
+                . "Also changed while Composer ran, usually by its scripts:\n\n- public/new file.js",
+            $this->git($app, 'log', '-1', '--format=%B'),
+        );
+        self::assertSame(['public/new file.js'], $projects[0]['other_files']);
+        self::assertSame(['composer', 'npm', 'npm'], array_column($projects[0]['changes'], 'manager'));
+    }
+
+    public function testNpmCannotBeLimitedToComposerPackages(): void
+    {
+        $this->createRepository('app');
+        file_put_contents($this->tmpDir . '/npm', "#!/bin/sh\n");
+        chmod($this->tmpDir . '/npm', 0755);
+
+        [$exitCode, , $error] = $this->update(['--npm' => true, '--package' => ['acme/lib']]);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('--package cannot be combined with --npm', $error);
+    }
+
     public function testNothingIsCommittedUnlessAsked(): void
     {
         $app = $this->createRepository('app');
@@ -388,7 +423,7 @@ class PublishUpdateTest extends TestCase
     /**
      * @param list<string> $projects Directories with a Laravel project
      */
-    private function createRepository(string $name, array $projects = [''], string $gitignore = ''): string
+    private function createRepository(string $name, array $projects = [''], string $gitignore = '', array $files = []): string
     {
         $path = $this->tmpDir . '/fleet/' . $name;
 
@@ -396,6 +431,10 @@ class PublishUpdateTest extends TestCase
             mkdir($path . $project, 0755, true);
             file_put_contents($path . $project . '/composer.json', '{"require": {"laravel/framework": "^12.0"}}');
             file_put_contents($path . $project . '/composer.lock', '{"packages": [{"name": "acme/lib", "version": "1.0"}]}');
+        }
+
+        foreach ($files as $file => $content) {
+            file_put_contents($path . '/' . $file, $content);
         }
 
         if ($gitignore !== '') {

@@ -9,6 +9,7 @@ use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
+use Orchard\Service\NpmUpdater;
 
 /**
  * Turns the state into the lines of a screen.
@@ -306,11 +307,15 @@ class DashboardView
             }
         }
 
-        if ($count > 0 && ($dashboard->branch !== null || $dashboard->checks !== [])) {
+        if ($count > 0 && ($dashboard->branch !== null || $dashboard->checks !== [] || $dashboard->npmMode !== null)) {
             $lines[] = '';
 
             if ($dashboard->branch !== null) {
                 $lines[] = Line::format($width, ['  On branch  ', self::GRAY], $dashboard->branch);
+            }
+
+            if ($dashboard->npmMode !== null) {
+                $lines[] = Line::format($width, ['  Then run   ', self::GRAY], NpmUpdater::command($dashboard->npmMode), ['  where npm is used', self::GRAY]);
             }
 
             foreach ($dashboard->checks as $check) {

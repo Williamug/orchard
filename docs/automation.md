@@ -32,6 +32,7 @@ orchard update -n --security --check="php artisan test" --pull-request
 Code `1` means one of these:
 - An update, a check, a commit or a pull request failed
 - Vulnerabilities remain after `update --security`
+- With `update --npm`, npm failed or could not fix every vulnerability
 - `audit` found vulnerabilities in Composer or npm packages, or could not check a project. Projects that npm doesn't support, and computers without npm, don't count
 - `self-update` failed
 
@@ -90,9 +91,9 @@ The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`,
 | `reason` | [Why it was skipped](updating-projects.md#when-a-project-is-skipped) or [failed](updating-projects.md#when-an-update-fails), or `null` |
 | `error` | Error output, or `null` |
 | `duration` | Seconds |
-| `changes` | List of `name`, `from`, `to`, `direct`. `from` is `null` for added packages, and `to` for removed ones |
+| `changes` | List of `name`, `from`, `to`, `direct`, `manager`. `from` is `null` for added packages, and `to` for removed ones. `manager` is `composer` or `npm` |
 | `packages` | Packages that the update was limited to. Empty for full updates |
-| `warning` | Packages that are still vulnerable after `--security`, or `null` |
+| `warning` | Packages that are still vulnerable after `--security`, or what npm could not do, or `null` |
 | `branch` | Update branch, or `null` |
 | `commit` | Short hash of the commit, or `null` |
 | `other_files` | Committed files other than `composer.lock` |

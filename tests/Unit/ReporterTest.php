@@ -97,7 +97,7 @@ class ReporterTest extends TestCase
 
         self::assertCount(4, $changes);
         self::assertSame(
-            ['name' => 'laravel/framework', 'from' => 'v12.1.0', 'to' => 'v12.3.0', 'direct' => true],
+            ['name' => 'laravel/framework', 'from' => 'v12.1.0', 'to' => 'v12.3.0', 'direct' => true, 'manager' => 'composer'],
             $changes[0],
         );
     }

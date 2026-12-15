@@ -32,6 +32,12 @@ final class Dashboard
     /** @var list<UpdateResult> What an update would do, waiting for confirmation */
     public array $preview = [];
 
+    /** How npm updates the previewed projects: NpmUpdater::FIX, NpmUpdater::UPDATE, or null if it does not */
+    public ?string $npmMode = null;
+
+    /** @var list<string> Paths of previewed projects where only npm has something to fix */
+    public array $npmOnly = [];
+
     /** @var list<UpdateResult> */
     public array $results = [];
 
@@ -45,11 +51,13 @@ final class Dashboard
     /**
      * @param list<Project> $projects
      * @param list<string>  $checks Commands that run after each update
+     * @param bool          $npm    Whether updates include npm packages
      */
     public function __construct(
         array $projects,
         public readonly ?string $branch = null,
         public readonly array $checks = [],
+        public readonly bool $npm = false,
     ) {
         $this->rows = array_map(static fn (Project $project) => new ProjectRow($project), $projects);
     }

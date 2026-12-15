@@ -22,6 +22,8 @@ final readonly class Config
         public string $branchPrefix = 'chore/orchard-update',
         /** @var list<string> Shell commands to run in each updated project */
         public array $checks = [],
+        /** Also update JavaScript packages with npm */
+        public bool $npm = false,
     ) {}
 
     /**
