@@ -35,7 +35,8 @@ GitHub Actions runs them on Linux and Windows with all supported PHP versions.
 
 ## Releasing
 
-1. Set `VERSION` in `src/Application.php` and merge it into `main`.
-2. Tag that commit with the same version and push the tag, for example `git tag v1.2.0 && git push origin v1.2.0`.
+1. Run `composer support-data` to refresh the Laravel and PHP support dates in `src/Resources/support.json`.
+2. Set `VERSION` in `src/Application.php` and merge it into `main`.
+3. Tag that commit with the same version and push the tag, for example `git tag v1.2.0 && git push origin v1.2.0`.
 
 GitHub Actions then runs the tests, builds the PHAR and publishes the release. It stops if the PHAR's version does not match the tag. Create only the tag, not the release itself.

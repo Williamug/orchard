@@ -58,6 +58,24 @@ A list with one entry per project:
 | `php_constraint` | PHP version required in `composer.json`, or `null` |
 | `git_status` | `clean`, `dirty` or `NOT_GIT_REPO` |
 | `composer` | Composer version. Only in `status` |
+| `laravel_support`, `php_support` | Whether that version still gets fixes, or `null`. Only in `status` |
+
+`laravel_support` and `php_support` contain:
+
+| Field | Meaning |
+| :--- | :--- |
+| `version` | Release, such as `12` or `8.2` |
+| `state` | `supported` (bug and security fixes), `security` (security fixes only), `ended` (no fixes) or `unknown` (newer than Orchard's dates) |
+| `until` | Date when the current support ends, or ended, such as `2027-02-24`. `null` if not known |
+| `ends_soon` | `true` if security fixes end within 90 days |
+| `basis` | For PHP: `config.platform.php`, or `lowest version allowed` by `require.php` |
+| `summary` | The same in words |
+
+To list projects on a Laravel version without security fixes:
+
+```bash
+orchard status --json | jq -r '.[] | select(.laravel_support.state == "ended") | .name'
+```
 
 ### `outdated`
 

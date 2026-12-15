@@ -11,6 +11,8 @@ use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
 use Orchard\DTO\StatusResult;
+use Orchard\DTO\SupportState;
+use Orchard\DTO\SupportStatus;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 use Symfony\Component\Console\Formatter\OutputFormatter;
@@ -290,8 +292,8 @@ class Reporter
 
             $table->addRow([
                 $p->name,
-                $p->laravelVersion ?? '<comment>unknown</comment>',
-                $p->phpConstraint  ?? '<comment>unknown</comment>',
+                $this->supported($p->laravelVersion, $p->laravelSupport),
+                $this->supported($p->phpConstraint, $p->phpSupport),
                 $git,
                 $result->composerVersion ?? '<comment>unknown</comment>',
                 $p->path,
@@ -299,6 +301,76 @@ class Reporter
         }
 
         $table->render();
+        $this->renderSupportWarnings($output, array_map(static fn (StatusResult $result) => $result->project, $results));
+    }
+
+    /**
+     * A version, coloured by whether it still gets security fixes.
+     */
+    private function supported(?string $version, ?SupportStatus $support): string
+    {
+        if ($version === null) {
+            return '<comment>unknown</comment>';
+        }
+
+        $colour = match (true) {
+            $support === null                                                  => null,
+            $support->state === SupportState::ENDED                            => 'red',
+            $support->endsSoon || $support->state === SupportState::SECURITY => 'yellow',
+            default                                                            => null,
+        };
+
+        return $colour !== null
+            ? sprintf('<fg=%s>%s</>', $colour, OutputFormatter::escape($version))
+            : OutputFormatter::escape($version);
+    }
+
+    /**
+     * Lists the Laravel and PHP versions that get no security fixes, or will not soon.
+     *
+     * @param list<Project> $projects
+     */
+    private function renderSupportWarnings(OutputInterface $output, array $projects): void
+    {
+        $warnings = [];
+
+        foreach ($projects as $project) {
+            foreach ($project->supportWarnings() as $support) {
+                $warnings[] = [$project->name, $support];
+            }
+        }
+
+        if ($warnings === []) {
+            return;
+        }
+
+        $nameWidth = max(array_map(static fn (array $warning) => mb_strwidth($warning[0]), $warnings));
+        $previous  = null;
+        $isLowest  = false;
+
+        $output->writeln('');
+        $output->writeln('<options=bold>Laravel and PHP versions without security fixes, now or within 90 days</>');
+
+        foreach ($warnings as [$name, $support]) {
+            // Each project is named once
+            $shown     = $name === $previous ? '' : $name;
+            $previous  = $name;
+            $isLowest  = $isLowest || $support->basis === SupportPolicy::LOWEST;
+
+            $output->writeln(sprintf(
+                '  %s %s  %s  <fg=gray>%s</>',
+                $support->state === SupportState::ENDED ? '<fg=red>✖</>' : '<fg=yellow>⚠</>',
+                OutputFormatter::escape($shown . str_repeat(' ', $nameWidth - mb_strwidth($shown))),
+                str_pad($support->product . ' ' . $support->version, 11),
+                OutputFormatter::escape($support->describe()),
+            ));
+        }
+
+        if ($isLowest) {
+            // It may not be what the servers run
+            $output->writeln('');
+            $output->writeln('<fg=gray>PHP versions are the lowest that composer.json allows, unless it sets config.platform.php.</>');
+        }
     }
 
     /**
@@ -311,6 +383,8 @@ class Reporter
             'path'            => $r->project->path,
             'laravel_version' => $r->project->laravelVersion,
             'php_constraint'  => $r->project->phpConstraint,
+            'laravel_support' => $r->project->laravelSupport?->toArray(),
+            'php_support'     => $r->project->phpSupport?->toArray(),
             'git_status'      => $r->project->gitStatus(),
             'composer'        => $r->composerVersion,
         ], $results);

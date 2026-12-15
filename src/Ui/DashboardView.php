@@ -7,6 +7,9 @@ namespace Orchard\Ui;
 use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
+use Orchard\DTO\SupportState;
+use Orchard\DTO\SupportStatus;
+use Orchard\Service\SupportPolicy;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 
@@ -108,7 +111,7 @@ class DashboardView
                 [$isCurrent ? ' › ' : '   ', self::CYAN],
                 [$row->selected ? '◼ ' : '◻ ', $row->selected ? self::CYAN : self::GRAY],
                 [Line::cell($row->project->name, $nameWidth), $isCurrent ? self::BOLD : ''],
-                Line::cell($row->project->laravelVersion ?? '–', self::COLUMNS['Laravel']),
+                [Line::cell($row->project->laravelVersion ?? '–', self::COLUMNS['Laravel']), $this->supportStyle($row->project->laravelSupport)],
                 $this->gitCell($row->project),
                 $this->outdatedCell($row),
                 $this->vulnerableCell($row),
@@ -117,6 +120,19 @@ class DashboardView
         }
 
         return $lines;
+    }
+
+    /**
+     * Red without security fixes, yellow with only security fixes or when they end soon.
+     */
+    private function supportStyle(?SupportStatus $support): string
+    {
+        return match (true) {
+            $support === null                                                  => '',
+            $support->state === SupportState::ENDED                            => self::RED,
+            $support->endsSoon || $support->state === SupportState::SECURITY => self::YELLOW,
+            default                                                            => '',
+        };
     }
 
     /**
@@ -192,8 +208,19 @@ class DashboardView
         $lines   = [
             Line::format($width, ['  ' . $project->name, self::BOLD], ['  ' . $project->path, self::GRAY]),
             Line::format($width, sprintf('  Laravel %s   PHP %s   Git ', $project->laravelVersion ?? '–', $project->phpConstraint ?? '–'), $this->gitCell($project)),
-            '',
         ];
+
+        foreach ([$project->laravelSupport, $project->phpSupport] as $support) {
+            if ($support !== null) {
+                $lines[] = Line::format(
+                    $width,
+                    ['  ' . Line::cell($support->product . ' ' . $support->version, 13), $this->supportStyle($support)],
+                    [$support->describe() . ($support->basis === SupportPolicy::LOWEST ? ' (the lowest version composer.json allows)' : ''), self::GRAY],
+                );
+            }
+        }
+
+        $lines[] = '';
 
         if ($row->update !== null) {
             $lines = [...$lines, Line::format($width, ['  Last update', self::CYAN]), ...$this->result($row->update, $width), ''];

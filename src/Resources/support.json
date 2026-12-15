@@ -1,0 +1,108 @@
+{
+    "source": "https://endoflife.date",
+    "updated": "2026-12-15",
+    "laravel": {
+        "13": {
+            "released": "2026-03-17",
+            "bug_fixes": "2027-09-30",
+            "security_fixes": "2028-03-17"
+        },
+        "12": {
+            "released": "2025-02-24",
+            "bug_fixes": "2026-08-13",
+            "security_fixes": "2027-02-24"
+        },
+        "11": {
+            "released": "2024-03-12",
+            "bug_fixes": "2025-09-03",
+            "security_fixes": "2026-03-12"
+        },
+        "10": {
+            "released": "2023-02-14",
+            "bug_fixes": "2024-08-06",
+            "security_fixes": "2025-02-04"
+        },
+        "9": {
+            "released": "2022-02-08",
+            "bug_fixes": "2023-08-08",
+            "security_fixes": "2024-02-06"
+        },
+        "8": {
+            "released": "2020-09-08",
+            "bug_fixes": "2022-07-26",
+            "security_fixes": "2023-01-24"
+        },
+        "7": {
+            "released": "2020-03-03",
+            "bug_fixes": "2020-10-06",
+            "security_fixes": "2021-03-03"
+        },
+        "6": {
+            "released": "2019-09-03",
+            "bug_fixes": "2022-01-25",
+            "security_fixes": "2022-09-06"
+        }
+    },
+    "php": {
+        "8.6": {
+            "released": "2026-11-19",
+            "bug_fixes": "2028-12-31",
+            "security_fixes": "2030-12-31"
+        },
+        "8.5": {
+            "released": "2025-11-20",
+            "bug_fixes": "2027-12-31",
+            "security_fixes": "2029-12-31"
+        },
+        "8.4": {
+            "released": "2024-11-21",
+            "bug_fixes": "2026-12-31",
+            "security_fixes": "2028-12-31"
+        },
+        "8.3": {
+            "released": "2023-11-23",
+            "bug_fixes": "2025-12-31",
+            "security_fixes": "2027-12-31"
+        },
+        "8.2": {
+            "released": "2022-12-08",
+            "bug_fixes": "2024-12-31",
+            "security_fixes": "2026-12-31"
+        },
+        "8.1": {
+            "released": "2021-11-25",
+            "bug_fixes": "2023-11-25",
+            "security_fixes": "2025-12-31"
+        },
+        "8.0": {
+            "released": "2020-11-26",
+            "bug_fixes": "2022-11-26",
+            "security_fixes": "2023-11-26"
+        },
+        "7.4": {
+            "released": "2019-11-28",
+            "bug_fixes": "2021-11-28",
+            "security_fixes": "2022-11-28"
+        },
+        "7.3": {
+            "released": "2018-12-06",
+            "bug_fixes": "2020-12-06",
+            "security_fixes": "2021-12-06"
+        },
+        "7.2": {
+            "released": "2017-11-30",
+            "bug_fixes": "2019-11-30",
+            "security_fixes": "2020-11-30"
+        },
+        "7.1": {
+            "released": "2016-12-01",
+            "bug_fixes": "2018-12-01",
+            "security_fixes": "2019-12-01"
+        },
+        "7.0": {
+            "released": "2015-12-03",
+            "bug_fixes": "2018-01-04",
+            "security_fixes": "2019-01-10"
+        }
+    }
+}

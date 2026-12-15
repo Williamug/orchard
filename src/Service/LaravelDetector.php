@@ -65,6 +65,16 @@ class LaravelDetector
     }
 
     /**
+     * The PHP version that Composer resolves packages for, if the project sets one.
+     */
+    public function getPhpPlatform(string $path): ?string
+    {
+        $platform = $this->readComposerJson($path)['config']['platform']['php'] ?? null;
+
+        return is_string($platform) ? $platform : null;
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     private function readComposerJson(string $path): ?array
