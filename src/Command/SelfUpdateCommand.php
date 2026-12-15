@@ -29,8 +29,10 @@ class SelfUpdateCommand extends Command
         $io = new SymfonyStyle($input, $output);
 
         if (\Phar::running() === '') {
-            $io->warning('Orchard is not running as a PHAR. Self-update is only available for PHAR installations.');
-            $io->note('If you installed via source, please use "git pull" and "composer install" instead.');
+            $io->warning('Orchard is not running as a PHAR, so it cannot update itself.');
+            $io->note(str_contains(__DIR__, DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR)
+                ? 'Installed with Composer: run "composer global update williamug/orchard".'
+                : 'Installed from source: run "git pull" and "composer install".');
             return Command::INVALID;
         }
 
