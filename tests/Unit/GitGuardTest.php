@@ -112,6 +112,47 @@ class GitGuardTest extends TestCase
         $this->removeDir($tmpDir);
     }
 
+    public function testPendingUpdatesAreUnmergedUpdateBranchesWithOtherLockFiles(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/orchard_pending_' . uniqid();
+        mkdir($tmpDir, 0755, true);
+        $git = static fn (string ...$arguments) => trim((new Process(['git', '-c', 'user.name=Orchard', '-c', 'user.email=test@orchard.dev', ...$arguments], $tmpDir))->mustRun()->getOutput());
+        $commit = static function (string $lock, string $message) use ($git, $tmpDir): void {
+            file_put_contents($tmpDir . '/composer.lock', $lock);
+            $git('add', '.');
+            $git('commit', '-m', $message);
+        };
+
+        $git('init', '-b', 'main');
+        $commit('{"v":1}', 'Initial');
+        $guard = new GitGuard();
+
+        // Waiting, with its pull request noted
+        $git('checkout', '-b', 'chore/orchard-update-2026-01-01');
+        $commit('{"v":2}', 'Update');
+        $git('config', 'branch.chore/orchard-update-2026-01-01.orchard-pull-request', 'https://example.com/pull/7');
+        // Merged
+        $git('checkout', '-b', 'chore/orchard-update-2026-01-02', 'main');
+        $commit('{"v":3}', 'Update');
+        // Not Orchard's
+        $git('checkout', '-b', 'feature/lock', 'main');
+        $commit('{"v":4}', 'Other');
+        $git('checkout', 'main');
+        $git('merge', '--no-ff', '-m', 'Merge', 'chore/orchard-update-2026-01-02');
+
+        self::assertSame(
+            [['branch' => 'chore/orchard-update-2026-01-01', 'pull_request' => 'https://example.com/pull/7']],
+            array_map(static fn (array $update) => array_diff_key($update, ['date' => 0]), $guard->pendingUpdates($tmpDir, 'chore/orchard-update')),
+        );
+
+        // Squash-merged: the branch is not merged, but its lock file is
+        $commit('{"v":2}', 'Squashed update');
+        self::assertSame([], $guard->pendingUpdates($tmpDir, 'chore/orchard-update-'));
+        self::assertSame([], $guard->pendingUpdates(sys_get_temp_dir(), 'chore/orchard-update'));
+
+        $this->removeDir($tmpDir);
+    }
+
     public function testGetRootFindsContainingRepository(): void
     {
         $tmpDir = sys_get_temp_dir() . '/orchard_root_' . uniqid();

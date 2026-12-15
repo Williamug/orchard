@@ -21,6 +21,8 @@ final readonly class Project
         public ?string $packagesUpdated = null,
         /** @var list<array{path: string, state: string}>|null Uncommitted files of the repository, null if not known */
         public ?array $uncommittedFiles = null,
+        /** @var list<array{branch: string, date: string, pull_request: string|null}> Update branches not merged yet, newest first */
+        public array $pendingUpdates = [],
     ) {}
 
     /**

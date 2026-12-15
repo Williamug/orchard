@@ -304,6 +304,7 @@ class Reporter
 
         $table->render();
         $this->renderSupportWarnings($output, array_map(static fn (StatusResult $result) => $result->project, $results));
+        $this->renderPendingUpdates($output, array_map(static fn (StatusResult $result) => $result->project, $results));
     }
 
     /**
@@ -315,7 +316,34 @@ class Reporter
             'last_commit'       => $project->lastCommit,
             'packages_updated'  => $project->packagesUpdated,
             'uncommitted_files' => $project->uncommittedFiles,
+            'pending_updates'   => $project->pendingUpdates,
         ];
+    }
+
+    /**
+     * Updates that wait in a branch or pull request, because status shows the state without them.
+     *
+     * @param list<Project> $projects
+     */
+    private function renderPendingUpdates(OutputInterface $output, array $projects): void
+    {
+        $pending = array_filter($projects, static fn (Project $project) => $project->pendingUpdates !== []);
+
+        if ($pending === []) {
+            return;
+        }
+
+        $output->writeln('');
+        $output->writeln('<info>Updates waiting to be merged</info>');
+
+        $width = max(array_map(static fn (Project $project) => mb_strlen($project->name), $pending));
+
+        foreach ($pending as $project) {
+            $update = $project->pendingUpdates[0];
+            $output->writeln(sprintf('  ↗ %s  %s', str_pad($project->name, $width + max(0, strlen($project->name) - mb_strlen($project->name))), $update['pull_request'] ?? 'branch ' . $update['branch']));
+        }
+
+        $output->writeln('<fg=gray>  The table shows these projects without their update. Merge it and pull to see the result.</>');
     }
 
     /**

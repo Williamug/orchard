@@ -8,6 +8,9 @@ use Symfony\Component\Process\Process;
 
 class GitGuard
 {
+    /** Where Orchard notes the pull request of an update branch, in the repository's git config */
+    public const PULL_REQUEST_KEY = 'orchard-pull-request';
+
     public function isRepo(string $path): bool
     {
         $process = new Process(
@@ -132,6 +135,49 @@ class GitGuard
         $date = trim($process->getOutput());
 
         return $process->isSuccessful() && $date !== '' ? $date : null;
+    }
+
+
+    /**
+     * Orchard's update branches that are not in the checked-out branch yet.
+     *
+     * A branch counts once its lock files are, so an update that was squash-merged and pulled no longer counts.
+     *
+     * @return list<array{branch: string, date: string, pull_request: string|null}> Newest first
+     */
+    public function pendingUpdates(string $path, string $prefix): array
+    {
+        $process = new Process([
+            'git', 'for-each-ref', '--no-merged=HEAD', '--sort=-committerdate',
+            '--format=%(refname:short)%00%(committerdate:iso-strict)', 'refs/heads/' . rtrim($prefix, '-') . '-*',
+        ], $path);
+        $process->run();
+
+        if (!$process->isSuccessful()) {
+            return [];
+        }
+
+        $pending = [];
+
+        foreach (array_filter(explode("\n", trim($process->getOutput()))) as $line) {
+            [$branch, $date] = explode("\0", $line, 2) + [1 => ''];
+
+            // Paths are relative to the project, which can be inside a larger repository
+            $diff = new Process(['git', 'diff', '--quiet', 'HEAD', $branch, '--', 'composer.lock', 'package-lock.json'], $path);
+            $diff->run();
+
+            if ($diff->getExitCode() !== 1) {
+                continue;
+            }
+
+            $config = new Process(['git', 'config', '--get', sprintf('branch.%s.%s', $branch, self::PULL_REQUEST_KEY)], $path);
+            $config->run();
+            $url = trim($config->getOutput());
+
+            $pending[] = ['branch' => $branch, 'date' => $date, 'pull_request' => $url !== '' ? $url : null];
+        }
+
+        return $pending;
     }
 
 }

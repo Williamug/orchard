@@ -100,6 +100,37 @@ function gitCell(project) {
   }, mark('warning', `uncommitted changes (${files.length})`));
 }
 
+/** "pull request #27", or the branch when Orchard did not note a pull request */
+function pendingName(update) {
+  const number = update.pull_request?.match(/\/pull\/(\d+)/)?.[1];
+  return number ? `pull request #${number}` : update.branch;
+}
+
+function pendingLink(update) {
+  const name = pendingName(update);
+  return update.pull_request ? el('a', { href: update.pull_request, target: '_blank', rel: 'noopener' }, name) : el('code', {}, name);
+}
+
+/** Under the git state in the list: the newest update that waits to be merged */
+function pendingLine(project) {
+  const update = project.pending?.[0];
+  if (!update) return null;
+  return el('div', { class: 'small pending' }, mark('pending', 'update waiting in '), pendingLink(update));
+}
+
+/** At the top of a project's page, because its checks still show the state before the update */
+function pendingNotice(project) {
+  const updates = project.pending ?? [];
+  if (!updates.length) return [];
+  const [update] = updates;
+  const older = updates.length - 1;
+  const more = older === 1 ? ' An older update branch waits too.' : older > 1 ? ` ${older} older update branches wait too.` : '';
+  return [el('div', { class: 'card notice pending-notice' },
+    el('p', {}, el('strong', {}, 'An update is waiting in '), pendingLink(update), el('strong', {}, '.'),
+      ' ', since(update.date) ? `Orchard made it ${since(update.date)}.` : ''),
+    el('p', { class: 'muted' }, 'The checks below show the branch you have checked out, without the update. Merge it and pull, and they show the result.' + more))];
+}
+
 const SORTS = {
   name: (a, b) => a.name.localeCompare(b.name),
   laravel: (a, b) => (a.laravel ?? '').localeCompare(b.laravel ?? '', undefined, { numeric: true }),
@@ -138,6 +169,7 @@ const FILTERS = {
   vulnerable: ['Vulnerable', (project) => allFindings(project).length > 0],
   outdated: ['Outdated', (project) => outdated(project).length > 0],
   uncommitted: ['Uncommitted changes', (project) => project.git === 'dirty'],
+  pending: ['Update waiting to be merged', (project) => (project.pending ?? []).length > 0],
   unsupported: ['Laravel or PHP without security fixes', (project) => unsupported(project).length > 0],
   unknown: ['Could not be checked', (project) => hasError(project) || Boolean(project.outdated?.error)],
 };
@@ -226,7 +258,7 @@ function projectRows() {
       el('a', { class: 'project', id: `project-${project.path}`, href: '#' + encodeURIComponent(project.path) }, project.name),
       el('div', { class: 'muted small' }, project.path)),
     el('td', { class: 'nowrap version' }, laravelCell(project)),
-    el('td', { class: 'git' }, gitCell(project)),
+    el('td', { class: 'git' }, gitCell(project), pendingLine(project)),
     el('td', { class: 'nowrap' }, dateCell(project.updated, 'never')),
     el('td', { class: 'nowrap number' }, outdatedCell(project)),
     el('td', { class: 'nowrap number' }, severityCell(project))),
@@ -296,6 +328,7 @@ function detailView(project) {
     el('a', { href: '#', id: 'back' }, '← All projects'),
     el('h2', {}, project.name),
     el('div', { class: 'muted small' }, project.path),
+    ...pendingNotice(project),
     el('dl', { class: 'facts' },
       ...[
         ['Laravel', supportFact(project.laravel ?? '–', project.support?.laravel)],

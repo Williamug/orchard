@@ -138,6 +138,8 @@ orchard update --pull-request --base=main
 - Projects in the same repository share a pull request.
 - If pushing or opening the pull request fails, the update branch is kept. Run the same command again that day to continue.
 
+**Until you merge it, your folder doesn't have the update**, so the dashboards and `orchard status` still show the vulnerabilities and outdated packages it fixes. They say that an update is waiting, and link to its pull request. Once you merge it and pull, they show the result. If you close a pull request without merging, delete its branch, such as `git branch -D chore/orchard-update-2026-12-15`, and Orchard stops showing it.
+
 ## When a project is skipped
 
 Orchard gives a reason for every project it skips:
