@@ -83,6 +83,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 | Update one package everywhere | `orchard update --package=laravel/framework` |
 | Run the tests after each update | `orchard update --check="php artisan test"` |
 | Get a pull request for each project, even while I'm in the middle of something | `orchard update --pull-request` |
+| Send those pull requests to another branch, such as `develop` | `orchard update --pull-request --base=develop` |
 | Update everything without questions | `orchard update --no-interaction` |
 | Update Orchard itself | `orchard self-update` |
 
