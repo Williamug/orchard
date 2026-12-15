@@ -13,6 +13,8 @@ enum Action
     case REFRESH;
     case PREVIEW_UPDATE;
     case PREVIEW_SECURITY_UPDATE;
+    /** Composer or npm was turned on or off in the preview */
+    case CHANGE_MANAGERS;
     case START_UPDATE;
     case STOP_UPDATE;
 }

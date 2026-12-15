@@ -66,7 +66,8 @@ class UiCommand extends ProjectCommand
                 $projects,
                 $config->autoBranch ? $config->updateBranch() : null,
                 $config->checks,
-                $config->npm && (new NpmUpdater())->isAvailable(),
+                // npm is chosen by default whenever it can run
+                (new NpmUpdater())->isAvailable(),
             ),
             new BackgroundChecks(
                 $this->outdatedRunner,

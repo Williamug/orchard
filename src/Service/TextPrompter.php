@@ -42,6 +42,29 @@ class TextPrompter implements Prompter
         return $this->helper->ask($this->input, $this->output, $question);
     }
 
+    public function selectPackageManagers(int $npmProjects, int $projects): array
+    {
+        $prompt = new Question(sprintf(
+            'Update Composer packages, npm packages (in %d of the %d selected projects), or both? [both] ',
+            $npmProjects,
+            $projects,
+        ));
+        $prompt->setValidator(static fn (?string $answer) => match (strtolower(trim((string) $answer))) {
+            '', 'both' => ['composer', 'npm'],
+            'composer' => ['composer'],
+            'npm'      => ['npm'],
+            default    => throw new \InvalidArgumentException('Answer composer, npm or both.'),
+        });
+        $prompt->setMaxAttempts(3);
+
+        try {
+            return $this->helper->ask($this->input, $this->output, $prompt);
+        } catch (MissingInputException) {
+            // Piped input that ends here keeps the default, and the confirmation will end the run
+            return ['composer', 'npm'];
+        }
+    }
+
     public function confirm(string $question, bool $default): bool
     {
         // Without a default, Symfony reports the end of piped input instead of

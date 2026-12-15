@@ -16,8 +16,9 @@ orchard update
 ```
 
 1. **Select** projects. Type to search, press space to select, and `Ctrl+A` to select everything listed.
-2. **Review** what will be updated, what will be skipped and why, then confirm.
-3. **Retry** updates that failed, for example because of a network problem.
+2. **Choose** Composer packages, npm packages or both. Both are chosen; press space to untick one. Orchard only asks when npm is installed and a selected project has a `package-lock.json`.
+3. **Review** what will be updated, what will be skipped and why, then confirm.
+4. **Retry** updates that failed, for example because of a network problem.
 
 While updates run, you see what each project is doing. When one finishes, you see which of the packages it requires directly have changed, such as `laravel/framework v12.60.0 → v12.77.0`. Add `-v` to list indirect packages too.
 
@@ -52,15 +53,19 @@ Dependencies of the package are updated too, if it needs that. Projects that don
 
 ### JavaScript packages too
 
+The guided update asks whether to update Composer packages, npm packages or both. Without questions, such as in scripts and with `--no-interaction`, Orchard updates Composer packages only, unless you say otherwise:
+
 ```bash
-orchard update --npm
-orchard update --security --npm
+orchard update --npm                # Composer, then npm
+orchard update --only=npm           # npm alone
+orchard update --only=composer      # Composer alone, without asking
+orchard update --security --npm     # Fix known vulnerabilities in both
 ```
 
-After Composer, Orchard updates JavaScript packages with npm, in projects that have a `package-lock.json`:
+npm updates projects that have a `package-lock.json`:
 
-- **`--npm`** runs `npm update`.
-- **`--security --npm`** runs `npm audit fix`. A project whose only problems are in npm packages gets just that.
+- **Without `--security`**, it runs `npm update`.
+- **With `--security`**, it runs `npm audit fix`. A project whose only problems are in npm packages gets just that.
 
 Both stay within the versions that `package.json` allows. Orchard never runs `npm audit fix --force`, which can install breaking versions. If npm can only fix some problems without one, Orchard says how many are left.
 
@@ -68,7 +73,9 @@ The checks run after npm, so `--check="npm run build"` can confirm that the fron
 
 If npm fails after Composer has succeeded, Orchard keeps Composer's update, puts `package.json` and `package-lock.json` back as they were, and shows npm's error.
 
-Projects that use Yarn, pnpm or Bun are updated with Composer only. `--npm` can't be combined with `--package`. To always include npm, set [`"npm": true`](configuration.md); `--no-npm` turns it off once. `orchard ui` follows the setting.
+Projects that use Yarn, pnpm or Bun are updated with Composer only, and skipped with `--only=npm`. `--npm` and `--only=npm` can't be combined with `--package`. To include npm in scripts too, set [`"npm": true`](configuration.md); `--no-npm` turns it off once.
+
+In `orchard ui`, the confirmation screen has the same choice: press `1` for Composer packages and `2` for npm packages. Both are on.
 
 ## Running tests after each update
 
@@ -142,7 +149,8 @@ Orchard gives a reason for every project it skips:
 | `BRANCH_EXISTS` | The update branch exists but is not checked out | Check it out to continue on it, or delete it |
 | `UNPUSHED_BASE` | `--pull-request` needs a checked out branch that is on the remote | Push the branch, or use `--base` |
 | `NOT_INSTALLED` | The project doesn't have the package given with `--package` | Nothing |
-| `NOT_VULNERABLE` | `--security` found no known vulnerabilities | Nothing |
+| `NOT_VULNERABLE` | `--security` found no known vulnerabilities in the packages chosen | Nothing |
+| `NO_PACKAGE_LOCK` | `--only=npm`, but the project has no `package-lock.json` | Nothing, or use npm in the project |
 | `DRY_RUN` | The project would be updated | Run again without `--dry-run` |
 
 `DIRTY_GIT` is common after an earlier update, because that changed `composer.lock`. Commit or discard the change, or use `--commit` next time. `--pull-request` never skips a project for this.

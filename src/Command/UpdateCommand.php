@@ -35,6 +35,13 @@ use Symfony\Component\Console\Output\StreamOutput;
 )]
 class UpdateCommand extends ProjectCommand
 {
+    private const COMPOSER = 'composer';
+    private const NPM      = 'npm';
+
+    private const SKIP_REASON_NO_PACKAGE_LOCK = 'NO_PACKAGE_LOCK';
+    private const SKIP_REASON_NOT_VULNERABLE  = 'NOT_VULNERABLE';
+    private const FAIL_REASON_AUDIT           = 'AUDIT_FAILED';
+
     public function __construct(
         ConfigLoader $configLoader,
         ProjectScanner $scanner,
@@ -64,6 +71,7 @@ class UpdateCommand extends ProjectCommand
             ->addOption('package', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Update only this package and its dependencies, such as laravel/framework or "filament/*"')
             ->addOption('security', null, InputOption::VALUE_NONE, 'Update only packages with known vulnerabilities')
             ->addOption('npm', null, InputOption::VALUE_NEGATABLE, 'Also update JavaScript packages with npm, after Composer (overrides config)')
+            ->addOption('only', null, InputOption::VALUE_REQUIRED, 'Update only composer or only npm packages')
             ->addOption('check', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Command that must succeed after each update, such as "php artisan test" (overrides config)')
             ->addOption('no-checks', null, InputOption::VALUE_NONE, 'Do not run the configured checks')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Simulate updates without running composer');
@@ -96,8 +104,9 @@ class UpdateCommand extends ProjectCommand
         $openPr     = (bool) $input->getOption('pull-request');
         $base       = $this->resolveBase($input, $openPr);
         $commit     = $openPr || $input->getOption('commit');
-        $npm        = $this->resolveNpm($input, $config, $security, $patterns, $output, $json);
         $projects   = $this->findProjects($input, $config);
+
+        [$composer, $npmChoice] = $this->resolveManagers($input, $patterns);
 
         if ($projects === [] && !$json) {
             $output->writeln('<comment>No Laravel projects found.</comment>');
@@ -121,6 +130,19 @@ class UpdateCommand extends ProjectCommand
             }
         }
 
+        if ($npmChoice === null) {
+            $managers = $this->chooseManagers($projects, $prompter, $config, $output, $json);
+
+            if ($managers === null) {
+                $output->writeln('<comment>Nothing chosen to update. Aborting.</comment>');
+                return Command::SUCCESS;
+            }
+
+            [$composer, $npmChoice] = $managers;
+        }
+
+        $npm = $npmChoice ? ($security ? NpmUpdater::FIX : NpmUpdater::UPDATE) : null;
+
         if ($security && !$json) {
             $output->writeln(sprintf('<comment>Checking %d project(s) for known vulnerabilities…</comment>', count($projects)));
         }
@@ -128,7 +150,9 @@ class UpdateCommand extends ProjectCommand
         $order   = array_flip(array_column($projects, 'path'));
         $preview = $prompter !== null && !$dryRun;
 
-        [$projects, $packages, $excluded, $npmOnly] = $this->plan($projects, $patterns, $security, $config->timeout, $npm);
+        [$projects, $packages, $excluded, $npmOnly] = $composer
+            ? $this->plan($projects, $patterns, $security, $config->timeout, $npm)
+            : $this->planNpmOnly($projects, $security, $config->timeout);
 
         $targets = $openPr ? $this->publisher->targets($projects, $config->timeout, $base) : [];
 
@@ -146,6 +170,11 @@ class UpdateCommand extends ProjectCommand
             $projects = $this->updatable($results);
 
             $this->reporter->renderUpdatePreview($output, $this->sort([...$excluded, ...$results], $order), $autoBranch, $targets);
+
+            if ($npm !== null) {
+                $output->writeln(sprintf('    <comment>%s</comment>', $this->describeNpm($npm, $composer)));
+                $output->writeln('');
+            }
 
             $blocked  = array_filter($results, static fn (UpdateResult $r) => $r->reason !== UpdateResult::DRY_RUN);
             $excluded = [...$excluded, ...$blocked];
@@ -170,7 +199,7 @@ class UpdateCommand extends ProjectCommand
         }
 
         if (!$json) {
-            $this->renderHeader($output, count($projects), $dryRun, $parallel, $autoBranch, $npm);
+            $this->renderHeader($output, count($projects), $dryRun, $parallel, $autoBranch, $npm, $composer);
 
             // The preview has already shown these
             if (!$preview) {
@@ -215,7 +244,8 @@ class UpdateCommand extends ProjectCommand
             $results = $this->retryFailed($prompter, $output, $results, $autoBranch, $openPr, $base, $update);
         }
 
-        if ($security) {
+        // Looks for Composer's vulnerabilities, which nobody asked to fix when it did not run
+        if ($security && $composer) {
             $results = $this->verify($output, $results, $config->timeout, $json);
         }
 
@@ -365,42 +395,112 @@ class UpdateCommand extends ProjectCommand
         return [$included, $packages, $excluded, $npmOnly];
     }
 
-    /**
-     * Whether npm updates JavaScript packages too, and how.
-     *
-     * @param list<string> $patterns
-     * @return string|null NpmUpdater::FIX with --security, NpmUpdater::UPDATE without, or null
-     */
-    private function resolveNpm(InputInterface $input, Config $config, bool $security, array $patterns, OutputInterface $output, bool $json): ?string
+    private function describeNpm(string $npm, bool $composer): string
     {
-        $option = $input->getOption('npm');
+        return sprintf(
+            $composer ? 'then "%s" in projects with a package-lock.json' : 'only npm packages, with "%s"',
+            NpmUpdater::command($npm),
+        );
+    }
 
-        if (!($option ?? $config->npm)) {
-            return null;
-        }
+    /**
+     * Plan an update of npm packages alone. Composer does not run.
+     *
+     * @param list<Project> $projects
+     * @return array{list<Project>, array<string, list<string>>, list<UpdateResult>, list<string>}
+     */
+    private function planNpmOnly(array $projects, bool $security, int $timeout): array
+    {
+        $included = [];
+        $excluded = [];
 
-        // The package names are Composer's
-        if ($patterns !== []) {
-            if ($option === true) {
-                throw OrchardException::invalidConfig('--package cannot be combined with --npm');
+        foreach ($projects as $project) {
+            if (!$this->npmUpdater->applies($project->path)) {
+                $excluded[] = UpdateResult::skipped($project, self::SKIP_REASON_NO_PACKAGE_LOCK);
+                continue;
             }
 
-            return null;
+            $audit = $security ? $this->npmAudit->check($project, $timeout) : null;
+
+            if ($audit?->error !== null) {
+                $excluded[] = UpdateResult::failed($project, self::FAIL_REASON_AUDIT, errorOutput: $audit->error);
+            } elseif ($audit !== null && $audit->findings === []) {
+                $excluded[] = UpdateResult::skipped($project, self::SKIP_REASON_NOT_VULNERABLE);
+            } else {
+                $included[] = $project;
+            }
+        }
+
+        return [$included, [], $excluded, array_column($included, 'path')];
+    }
+
+    /**
+     * Which package managers the options ask for.
+     *
+     * @param list<string> $patterns
+     * @return array{bool, bool|null} Whether Composer runs, and whether npm does. Null if nothing says.
+     */
+    private function resolveManagers(InputInterface $input, array $patterns): array
+    {
+        $only = $input->getOption('only');
+        $npm  = $input->getOption('npm');
+
+        if ($only !== null && !in_array($only, [self::COMPOSER, self::NPM], true)) {
+            throw OrchardException::invalidConfig('--only must be composer or npm');
+        }
+
+        if ($only !== null && $npm !== null && ($only === self::NPM) !== $npm) {
+            throw OrchardException::invalidConfig(sprintf('--only=%s cannot be combined with --%snpm', $only, $npm ? '' : 'no-'));
+        }
+
+        $wantsNpm = $only === self::NPM || $npm === true;
+
+        // The package names are Composer's
+        if ($patterns !== [] && $wantsNpm) {
+            throw OrchardException::invalidConfig(sprintf('--package cannot be combined with %s', $only === self::NPM ? '--only=npm' : '--npm'));
+        }
+
+        if ($wantsNpm && !$this->npmUpdater->isAvailable()) {
+            throw OrchardException::invalidConfig(sprintf('%s needs npm, which is not installed', $only === self::NPM ? '--only=npm' : '--npm'));
+        }
+
+        return match (true) {
+            $only !== null    => [$only === self::COMPOSER, $only === self::NPM],
+            $npm !== null     => [true, $npm],
+            $patterns !== []  => [true, false],
+            default           => [true, null],
+        };
+    }
+
+    /**
+     * Decide about npm when no option did: ask in a terminal, and follow the setting otherwise.
+     *
+     * @param list<Project> $projects
+     * @return array{bool, bool}|null Whether Composer and npm run, or null if the user chose nothing
+     */
+    private function chooseManagers(array $projects, ?Prompter $prompter, Config $config, OutputInterface $output, bool $json): ?array
+    {
+        $npmProjects = count(array_filter($projects, fn (Project $project) => $this->npmUpdater->applies($project->path)));
+
+        if ($npmProjects === 0 || (!$config->npm && $prompter === null)) {
+            return [true, false];
         }
 
         if (!$this->npmUpdater->isAvailable()) {
-            if ($option === true) {
-                throw OrchardException::invalidConfig('--npm needs npm, which is not installed');
-            }
-
-            if (!$json) {
+            if ($config->npm && !$json) {
                 $output->writeln('<comment>npm is not installed, so JavaScript packages are not updated.</comment>');
             }
 
-            return null;
+            return [true, false];
         }
 
-        return $security ? NpmUpdater::FIX : NpmUpdater::UPDATE;
+        if ($prompter === null) {
+            return [true, true];
+        }
+
+        $managers = $prompter->selectPackageManagers($npmProjects, count($projects));
+
+        return $managers === [] ? null : [in_array(self::COMPOSER, $managers, true), in_array(self::NPM, $managers, true)];
     }
 
     /**
@@ -420,7 +520,7 @@ class UpdateCommand extends ProjectCommand
         return TerminalPrompter::isSupported($output) ? new TerminalPrompter() : new TextPrompter($input, $output);
     }
 
-    private function renderHeader(OutputInterface $output, int $count, bool $dryRun, int $parallel, ?string $autoBranch, ?string $npm = null): void
+    private function renderHeader(OutputInterface $output, int $count, bool $dryRun, int $parallel, ?string $autoBranch, ?string $npm = null, bool $composer = true): void
     {
         $output->writeln(sprintf(
             '<info>🍃 Orchard – updating %d project(s)%s%s</info>',
@@ -440,7 +540,7 @@ class UpdateCommand extends ProjectCommand
         }
 
         if ($npm !== null) {
-            $output->writeln(sprintf('   <comment>Then "%s" in projects with a package-lock.json</comment>', NpmUpdater::command($npm)));
+            $output->writeln(sprintf('   <comment>%s</comment>', ucfirst($this->describeNpm($npm, $composer))));
         }
 
         $output->writeln('');

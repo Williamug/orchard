@@ -8,6 +8,7 @@ use Orchard\Application;
 use Orchard\Service\ConfigLoader;
 use Orchard\Tests\FakesComposer;
 use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Process\Process;
@@ -93,6 +94,51 @@ class PublishUpdateTest extends TestCase
         );
         self::assertSame(['public/new file.js'], $projects[0]['other_files']);
         self::assertSame(['composer', 'npm', 'npm'], array_column($projects[0]['changes'], 'manager'));
+    }
+
+    public function testOnlyNpmLeavesComposerAlone(): void
+    {
+        $app = $this->createNpmRepository('app');
+
+        [$exitCode, $projects] = $this->update(['--commit' => true, '--only' => 'npm']);
+
+        self::assertSame(0, $exitCode, json_encode($projects));
+        self::assertSame('package-lock.json', $this->git($app, 'show', '--format=', '--name-only', 'HEAD'));
+        self::assertSame("chore(deps): update npm dependencies\n\n- vite: 5.0.0 → 5.4.0", $this->git($app, 'log', '-1', '--format=%B'));
+    }
+
+    public function testGuidedUpdateAsksWhatToUpdate(): void
+    {
+        $this->createNpmRepository('app');
+
+        $both = $this->updateInTerminal(['--interactive' => true], ['app', '', 'no']);
+        self::assertStringContainsString('Update Composer packages, npm packages (in 1 of the 1 selected projects), or both? [both]', $both);
+        self::assertStringContainsString('then "npm update" in projects with a package-lock.json', $both);
+
+        $npm = $this->updateInTerminal(['--interactive' => true], ['app', 'npm', 'no']);
+        self::assertStringContainsString('only npm packages, with "npm update"', $npm);
+
+        $composer = $this->updateInTerminal(['--interactive' => true], ['app', 'composer', 'no']);
+        self::assertStringNotContainsString('npm update', $composer);
+
+        // An option answers the question
+        $option = $this->updateInTerminal(['--interactive' => true, '--no-npm' => true], ['app', 'no']);
+        self::assertStringNotContainsString('npm packages (in', $option);
+    }
+
+    #[TestWith([['--only' => 'yarn'], '--only must be composer or npm'])]
+    #[TestWith([['--only' => 'composer', '--npm' => true], '--only=composer cannot be combined with --npm'])]
+    #[TestWith([['--only' => 'npm', '--no-npm' => true], '--only=npm cannot be combined with --no-npm'])]
+    #[TestWith([['--only' => 'npm', '--package' => ['acme/lib']], '--package cannot be combined with --only=npm'])]
+    public function testConflictingPackageManagerOptions(array $options, string $message): void
+    {
+        $this->createRepository('app');
+        $this->fakeNpm('');
+
+        [$exitCode, , $error] = $this->update($options);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString($message, $error);
     }
 
     public function testNpmCannotBeLimitedToComposerPackages(): void
@@ -423,6 +469,27 @@ class PublishUpdateTest extends TestCase
     /**
      * @param list<string> $projects Directories with a Laravel project
      */
+    /**
+     * A repository whose package-lock.json locks vite 5.0.0, with an npm that updates it to 5.4.0.
+     */
+    private function createNpmRepository(string $name): string
+    {
+        $this->fakeNpm(<<<'SH'
+            echo '{"packages": {"node_modules/vite": {"version": "5.4.0"}}}' > package-lock.json
+            SH);
+
+        return $this->createRepository($name, files: [
+            'package.json'      => '{"devDependencies": {"vite": "^5.0"}}',
+            'package-lock.json' => '{"packages": {"node_modules/vite": {"version": "5.0.0"}}}',
+        ]);
+    }
+
+    private function fakeNpm(string $script): void
+    {
+        file_put_contents($this->tmpDir . '/npm', "#!/bin/sh\n" . $script . "\n");
+        chmod($this->tmpDir . '/npm', 0755);
+    }
+
     private function createRepository(string $name, array $projects = [''], string $gitignore = '', array $files = []): string
     {
         $path = $this->tmpDir . '/fleet/' . $name;
