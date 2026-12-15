@@ -13,7 +13,7 @@ Orchard does this for all your projects at once:
 - **See where you stand.** Which projects are outdated, and which have known vulnerabilities?
 - **Update them together.** All packages, a single one, or only the vulnerable ones.
 - **Know what broke.** Run each project's tests after its update.
-- **Stay in control.** Projects with uncommitted work are never touched, and nothing is committed or pushed unless you ask for it.
+- **Stay in control.** Your unfinished work is never touched, and nothing is committed or pushed unless you ask for it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
@@ -82,7 +82,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 | Fix only known vulnerabilities | `orchard update --security` |
 | Update one package everywhere | `orchard update --package=laravel/framework` |
 | Run the tests after each update | `orchard update --check="php artisan test"` |
-| Get a pull request for each project | `orchard update --pull-request` |
+| Get a pull request for each project, even while I'm in the middle of something | `orchard update --pull-request` |
 | Update everything without questions | `orchard update --no-interaction` |
 | Update Orchard itself | `orchard self-update` |
 
@@ -94,7 +94,7 @@ orchard update --security --check="php artisan test" --pull-request
 
 ## What Orchard will never do
 
-1. **Touch uncommitted work.** A project with uncommitted changes is skipped, always.
+1. **Touch uncommitted work.** A project with uncommitted changes is skipped. With `--pull-request`, the update happens in a separate copy instead, so your folder stays exactly as it is.
 2. **Change your version constraints.** Orchard runs `composer update`, within the limits of your `composer.json`.
 3. **Commit or push without being asked.** That takes `--commit` or `--pull-request`. Even then, Orchard never force-pushes, never merges, and never pushes to the branch you were on.
 4. **Let one failure stop the rest.** If a project fails, it is left as it is for you to look at, and Orchard continues with the others.

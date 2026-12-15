@@ -158,7 +158,38 @@ class PublishUpdateTest extends TestCase
         self::assertStringContainsString('also changed while Composer ran: public/new file.js', $display);
     }
 
-    public function testUnpushedWorkIsNeverPublished(): void
+    public function testUncommittedWorkIsLeftAlone(): void
+    {
+        $app = $this->createRepository('app', gitignore: ".env\nboost.json\nvendor/\nbig.sqlite\n");
+        file_put_contents($app . '/boost.json', '{}');
+        file_put_contents($app . '/big.sqlite', str_repeat('x', 2 * 1024 * 1024));
+        file_put_contents($app . '/composer.json', '{"require": {"laravel/framework": "^12.0"}, "work": "in progress"}');
+        file_put_contents($app . '/notes.txt', 'draft');
+        file_put_contents($app . '/.env', 'APP_KEY=secret');
+        mkdir($app . '/vendor');
+        touch($app . '/vendor/.keep');
+        $status = $this->git($app, 'status', '--porcelain');
+        $main   = $this->git($app, 'rev-parse', 'main');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true, '--check' => ['grep -q APP_KEY .env', 'test -f boost.json', 'test ! -e big.sqlite', 'test ! -e vendor/.keep']]);
+
+        self::assertSame(0, $exitCode, (string) json_encode($projects));
+        self::assertSame('https://example.com/pull/1', $projects[0]['pull_request']);
+        // The folder is exactly as it was
+        self::assertSame($status, $this->git($app, 'status', '--porcelain'));
+        self::assertSame('main', $this->git($app, 'branch', '--show-current'));
+        self::assertSame($main, $this->git($app, 'rev-parse', 'main'));
+        self::assertStringContainsString('"version": "1.0"', (string) file_get_contents($app . '/composer.lock'));
+        self::assertFileDoesNotExist($app . '/public/new file.js');
+        // Only the update is published, without the work in progress or the environment file
+        self::assertSame(
+            "composer.lock\npublic/new file.js",
+            $this->git($app, 'log', '-1', '--format=', '--name-only', "origin/{$this->branch}"),
+        );
+        $this->assertNoCopiesLeft($app);
+    }
+
+    public function testUnpushedCommitsAreNeverPublished(): void
     {
         $ahead = $this->createRepository('ahead');
         $this->git($ahead, 'commit', '--allow-empty', '-m', 'Private work');
@@ -168,9 +199,12 @@ class PublishUpdateTest extends TestCase
         [$exitCode, $projects] = $this->update(['--pull-request' => true]);
 
         self::assertSame(0, $exitCode);
-        self::assertSame(array_fill(0, 3, 'UNPUSHED_BASE'), array_column($projects, 'reason'));
-        self::assertSame('', $this->git($ahead, 'ls-remote', 'origin', $this->branch));
-        self::assertSame('main', $this->git($ahead, 'branch', '--show-current'));
+        self::assertSame([null, 'UNPUSHED_BASE', 'UNPUSHED_BASE'], array_column($projects, 'reason'));
+        self::assertSame(
+            'chore(deps): update Composer dependencies',
+            $this->git($ahead, 'log', '--format=%s', "origin/main..origin/{$this->branch}"),
+        );
+        self::assertSame('Private work', $this->git($ahead, 'log', '-1', '--format=%s', 'main'));
     }
 
     public function testFailedPullRequestCanBeResumed(): void
@@ -183,14 +217,71 @@ class PublishUpdateTest extends TestCase
         self::assertSame(1, $exitCode);
         self::assertSame('Pull request failed', $projects[0]['reason']);
         self::assertSame('API is down', $projects[0]['error']);
-        self::assertSame($this->branch, $this->git($app, 'branch', '--show-current'));
+        // The pushed update branch is kept, and the folder stays on its branch
+        self::assertSame('main', $this->git($app, 'branch', '--show-current'));
+        self::assertSame('1', $this->git($app, 'rev-list', '--count', "main..{$this->branch}"));
+        $this->assertNoCopiesLeft($app);
 
         unlink($this->tmpDir . '/pr-fails');
         [$exitCode, $projects] = $this->update(['--pull-request' => true]);
 
         self::assertSame(0, $exitCode);
         self::assertSame('https://example.com/pull/1', $projects[0]['pull_request']);
-        self::assertSame('main', $this->git($app, 'branch', '--show-current'));
+        self::assertSame('1', $this->git($app, 'rev-list', '--count', "main..origin/{$this->branch}"));
+    }
+
+    public function testCopyLeftByAStoppedRunIsReplaced(): void
+    {
+        $app  = $this->createRepository('app');
+        $left = sys_get_temp_dir() . '/orchard-worktrees/stopped-' . uniqid();
+        $this->git($app, 'worktree', 'add', '-b', $this->branch, $left, 'main');
+        $this->git($app, 'config', "branch.{$this->branch}.orchard-base", 'main');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame(0, $exitCode, (string) json_encode($projects));
+        self::assertSame('https://example.com/pull/1', $projects[0]['pull_request']);
+        self::assertDirectoryDoesNotExist($left);
+        $this->assertNoCopiesLeft($app);
+    }
+
+    public function testPullRequestForAnotherBranchWithoutSwitching(): void
+    {
+        $app = $this->createRepository('app');
+        $this->git($app, 'push', 'origin', 'main:develop');
+        $this->git($app, 'checkout', '-b', 'feature/x');
+        file_put_contents($app . '/notes.txt', 'draft');
+
+        [$exitCode, $projects] = $this->update(['--pull-request' => true, '--base' => 'develop']);
+
+        self::assertSame(0, $exitCode, (string) json_encode($projects));
+        self::assertSame('develop', $projects[0]['base']);
+        self::assertStringContainsString('--base develop', (string) file_get_contents($this->tmpDir . '/created'));
+        self::assertSame('feature/x', $this->git($app, 'branch', '--show-current'));
+        self::assertSame('?? notes.txt', $this->git($app, 'status', '--porcelain'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([['--base' => 'main']])]
+    #[\PHPUnit\Framework\Attributes\TestWith([['--pull-request' => true, '--base' => '--upload-pack=x']])]
+    #[\PHPUnit\Framework\Attributes\TestWith([['--pull-request' => true, '--base' => 'main..evil']])]
+    public function testInvalidBase(array $options): void
+    {
+        $this->createRepository('app');
+
+        [$exitCode, , $error] = $this->update($options);
+
+        self::assertSame(2, $exitCode);
+        self::assertStringContainsString('--base', $error);
+    }
+
+    public function testBranchOfSomeoneElseIsNotUsed(): void
+    {
+        $app = $this->createRepository('app');
+        $this->git($app, 'branch', $this->branch);
+
+        [, $projects] = $this->update(['--pull-request' => true]);
+
+        self::assertSame('BRANCH_EXISTS', $projects[0]['reason']);
     }
 
     public function testExistingPullRequestIsReusedButNotFromForks(): void
@@ -217,6 +308,7 @@ class PublishUpdateTest extends TestCase
         self::assertSame(0, $exitCode);
         self::assertNull($projects[0]['pull_request']);
         self::assertSame('main', $this->git($app, 'branch', '--format=%(refname:short)'));
+        $this->assertNoCopiesLeft($app);
     }
 
     public function testProjectsInOneRepositoryShareAPullRequest(): void
@@ -296,7 +388,7 @@ class PublishUpdateTest extends TestCase
     /**
      * @param list<string> $projects Directories with a Laravel project
      */
-    private function createRepository(string $name, array $projects = ['']): string
+    private function createRepository(string $name, array $projects = [''], string $gitignore = ''): string
     {
         $path = $this->tmpDir . '/fleet/' . $name;
 
@@ -304,6 +396,10 @@ class PublishUpdateTest extends TestCase
             mkdir($path . $project, 0755, true);
             file_put_contents($path . $project . '/composer.json', '{"require": {"laravel/framework": "^12.0"}}');
             file_put_contents($path . $project . '/composer.lock', '{"packages": [{"name": "acme/lib", "version": "1.0"}]}');
+        }
+
+        if ($gitignore !== '') {
+            file_put_contents($path . '/.gitignore', $gitignore);
         }
 
         $this->git($this->tmpDir, 'init', '--bare', "remotes/$name.git");
@@ -320,6 +416,11 @@ class PublishUpdateTest extends TestCase
         $this->git($path, 'push', '--set-upstream', 'origin', 'main');
 
         return $path;
+    }
+
+    private function assertNoCopiesLeft(string $repository): void
+    {
+        self::assertSame(1, substr_count($this->git($repository, 'worktree', 'list', '--porcelain'), 'worktree '));
     }
 
     private function git(string $path, string ...$arguments): string

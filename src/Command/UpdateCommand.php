@@ -19,6 +19,7 @@ use Orchard\Service\TextPrompter;
 use Orchard\Service\UpdateOrchestrator;
 use Orchard\Service\UpdatePlanner;
 use Orchard\Service\UpdateProgress;
+use Orchard\Service\WorktreeManager;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -39,6 +40,7 @@ class UpdateCommand extends ProjectCommand
         private readonly UpdateOrchestrator $orchestrator,
         private readonly UpdatePlanner $planner,
         private readonly GitPublisher $publisher,
+        private readonly WorktreeManager $worktrees,
     ) {
         parent::__construct($configLoader, $scanner, $reporter);
     }
@@ -53,6 +55,7 @@ class UpdateCommand extends ProjectCommand
             ->addOption('branch-prefix', null, InputOption::VALUE_REQUIRED, 'Prefix for auto-created branches')
             ->addOption('commit', null, InputOption::VALUE_NONE, 'Commit each successful update')
             ->addOption('pull-request', null, InputOption::VALUE_NONE, 'Commit to a new branch, push it and open a pull request on GitHub')
+            ->addOption('base', null, InputOption::VALUE_REQUIRED, 'Branch for the pull request, instead of the one that is checked out')
             ->addOption('interactive', 'i', InputOption::VALUE_NONE, 'Choose and confirm updates step by step (default in a terminal)')
             ->addOption('package', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Update only this package and its dependencies, such as laravel/framework or "filament/*"')
             ->addOption('security', null, InputOption::VALUE_NONE, 'Update only packages with known vulnerabilities')
@@ -62,6 +65,16 @@ class UpdateCommand extends ProjectCommand
     }
 
     protected function handle(InputInterface $input, OutputInterface $output, Config $config, bool $json): int
+    {
+        try {
+            return $this->update($input, $output, $config, $json);
+        } finally {
+            // Copies are normally removed when their pull request is opened
+            $this->worktrees->closeAll();
+        }
+    }
+
+    private function update(InputInterface $input, OutputInterface $output, Config $config, bool $json): int
     {
         $interactive = (bool) $input->getOption('interactive');
 
@@ -76,6 +89,7 @@ class UpdateCommand extends ProjectCommand
         $parallel   = $this->resolveParallel($input, $config);
         $autoBranch = $this->resolveAutoBranch($input, $config);
         $openPr     = (bool) $input->getOption('pull-request');
+        $base       = $this->resolveBase($input, $openPr);
         $commit     = $openPr || $input->getOption('commit');
         $projects   = $this->findProjects($input, $config);
 
@@ -110,7 +124,7 @@ class UpdateCommand extends ProjectCommand
 
         [$projects, $packages, $excluded] = $this->plan($projects, $patterns, $security, $config->timeout);
 
-        $targets = $openPr ? $this->publisher->targets($projects, (string) $autoBranch, $config->timeout) : [];
+        $targets = $openPr ? $this->publisher->targets($projects, $config->timeout, $base) : [];
 
         if ($preview) {
             $results  = $this->orchestrator->run(
@@ -118,7 +132,8 @@ class UpdateCommand extends ProjectCommand
                 dryRun: true,
                 autoBranchName: $autoBranch,
                 packages: $packages,
-                requirePushedBase: $openPr,
+                worktree: $openPr,
+                base: $base,
             );
             $projects = $this->updatable($results);
 
@@ -161,7 +176,7 @@ class UpdateCommand extends ProjectCommand
 
         $elapsed = 0.0;
         $update  = function (array $projects) use (
-            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, $commit, $openPr, &$elapsed,
+            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, $commit, $openPr, $base, &$elapsed,
         ): array {
             $progress = $json ? null : new UpdateProgress($output, $this->reporter);
             $start    = microtime(true);
@@ -175,7 +190,8 @@ class UpdateCommand extends ProjectCommand
                 packages: $packages,
                 checks: $checks,
                 trackFiles: $commit,
-                requirePushedBase: $openPr,
+                worktree: $openPr,
+                base: $base,
             );
             $elapsed += microtime(true) - $start;
             $progress?->clear();
@@ -186,7 +202,7 @@ class UpdateCommand extends ProjectCommand
         $results = $update($projects);
 
         if ($prompter !== null) {
-            $results = $this->retryFailed($prompter, $output, $results, $autoBranch, $update);
+            $results = $this->retryFailed($prompter, $output, $results, $autoBranch, $openPr, $base, $update);
         }
 
         if ($security) {
@@ -374,6 +390,8 @@ class UpdateCommand extends ProjectCommand
         OutputInterface $output,
         array $results,
         ?string $autoBranch,
+        bool $openPr,
+        ?string $base,
         \Closure $update,
     ): array {
         while (true) {
@@ -388,6 +406,8 @@ class UpdateCommand extends ProjectCommand
                 array_column($failed, 'project'),
                 dryRun: true,
                 autoBranchName: $autoBranch,
+                worktree: $openPr,
+                base: $base,
             );
             $retryable = $this->updatable($preview);
 
@@ -482,6 +502,26 @@ class UpdateCommand extends ProjectCommand
         return $value !== false
             ? $value
             : throw OrchardException::invalidConfig('--parallel must be a whole number of 1 or more');
+    }
+
+    private function resolveBase(InputInterface $input, bool $openPr): ?string
+    {
+        $base = $input->getOption('base');
+
+        if ($base === null) {
+            return null;
+        }
+
+        if (!$openPr) {
+            throw OrchardException::invalidConfig('--base only works with --pull-request');
+        }
+
+        // A name that git could take for an option or a range is refused
+        if (!is_string($base) || preg_match('~^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]+(?<![./])$~', $base) !== 1) {
+            throw OrchardException::invalidConfig(sprintf('--base must be a branch name, got "%s"', $base));
+        }
+
+        return $base;
     }
 
     private function resolveAutoBranch(InputInterface $input, Config $config): ?string

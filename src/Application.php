@@ -26,6 +26,7 @@ use Orchard\Service\Reporter;
 use Orchard\Service\SelfUpdater;
 use Orchard\Service\UpdateOrchestrator;
 use Orchard\Service\UpdatePlanner;
+use Orchard\Service\WorktreeManager;
 use Symfony\Component\Console\Application as SymfonyApplication;
 
 class Application extends SymfonyApplication
@@ -43,7 +44,8 @@ class Application extends SymfonyApplication
         $composer     = new ComposerRunner();
         $lockFiles    = new LockFileComparer();
         $scanner      = new ProjectScanner(new LaravelDetector(), $gitGuard);
-        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, $branches, $lockFiles);
+        $worktrees    = new WorktreeManager($branches);
+        $orchestrator = new UpdateOrchestrator($gitGuard, $composer, $branches, $lockFiles, $worktrees);
         $reporter     = new Reporter();
         $auditRunner  = new AuditRunner($lockFiles);
         $outdated     = new OutdatedRunner();
@@ -52,7 +54,7 @@ class Application extends SymfonyApplication
         $this->addCommands([
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
-            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches)),
+            new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches, $worktrees), $worktrees),
             new OutdatedCommand($configLoader, $scanner, $reporter, $outdated),
             new AuditCommand($configLoader, $scanner, $reporter, $auditRunner),
             new UiCommand($configLoader, $scanner, $reporter, $orchestrator, $outdated, $auditRunner),

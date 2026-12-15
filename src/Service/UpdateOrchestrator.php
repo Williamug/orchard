@@ -29,6 +29,7 @@ class UpdateOrchestrator
         private readonly ComposerRunner $composerRunner,
         private readonly GitBranchManager $branchManager,
         private readonly LockFileComparer $lockFiles,
+        private readonly ?WorktreeManager $worktrees = null,
     ) {}
 
     /**
@@ -41,7 +42,9 @@ class UpdateOrchestrator
      * @param array<string, list<string>> $packages Packages to update by project path. Other projects are updated fully.
      * @param list<string>  $checks Shell commands that must succeed after an update that changed something
      * @param bool          $trackFiles Record which files Composer changed
-     * @param bool          $requirePushedBase Skip projects whose branch is not up to date on its remote
+     * @param bool          $worktree Update in a separate copy of each repository, for a pull request into the
+     *                                checked out branch. The project folder and its uncommitted changes stay untouched.
+     * @param string|null   $base Branch for the pull request, instead of the checked out one
      * @return list<UpdateResult>
      */
     public function run(
@@ -54,8 +57,13 @@ class UpdateOrchestrator
         array $packages = [],
         array $checks = [],
         bool $trackFiles = false,
-        bool $requirePushedBase = false,
+        bool $worktree = false,
+        ?string $base = null,
     ): array {
+        if ($worktree && $this->worktrees === null) {
+            throw new \LogicException('Updating in a separate copy needs a WorktreeManager');
+        }
+
         $parallel = max(1, min($parallel, $this->getMaxParallel()));
 
         $queue     = $projects;
@@ -70,9 +78,8 @@ class UpdateOrchestrator
                 $project = $queue[$index];
                 unset($queue[$index]);
 
-                $before  = $this->lockFiles->snapshot($project->path);
                 $targets = $packages[$project->path] ?? [];
-                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $requirePushedBase, $repoBlock);
+                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $worktree, $base, $repoBlock);
 
                 if ($started instanceof UpdateResult) {
                     $results[$index] = $started->with(packages: $targets);
@@ -80,9 +87,10 @@ class UpdateOrchestrator
                 } else {
                     $running[$index] = [
                         'project'  => $project,
-                        'process'  => $started,
+                        'process'  => $started['process'],
+                        'path'     => $started['path'],
                         'start'    => microtime(true),
-                        'before'   => $before,
+                        'before'   => $started['before'],
                         'packages' => $targets,
                         'check'    => null,
                         'checks'   => $checks,
@@ -99,6 +107,7 @@ class UpdateOrchestrator
                     $results[$index] = $result->with(
                         packages: $running[$index]['packages'],
                         files: $running[$index]['files'],
+                        workingCopy: $worktree ? $running[$index]['path'] : null,
                     );
                     unset($running[$index]);
                     $listener?->finished($results[$index]);
@@ -150,6 +159,7 @@ class UpdateOrchestrator
      *
      * @param list<string> $packages
      * @param array<string, array{status: UpdateStatus, reason: string, error: string}|null> $repoBlock
+     * @return UpdateResult|array{process: Process, path: string, before: array<string, string>}
      */
     private function start(
         Project $project,
@@ -157,9 +167,10 @@ class UpdateOrchestrator
         ?string $autoBranchName,
         int $timeout,
         array $packages,
-        bool $requirePushedBase,
+        bool $worktree,
+        ?string $base,
         array &$repoBlock,
-    ): Process|UpdateResult {
+    ): array|UpdateResult {
         $branch = null;
 
         try {
@@ -172,7 +183,9 @@ class UpdateOrchestrator
             // Projects can share a repository. Prepare each one once, otherwise the
             // first project's update would make its siblings look dirty.
             if (!array_key_exists($root, $repoBlock)) {
-                $repoBlock[$root] = $this->prepareRepository($root, $dryRun, $autoBranchName, $requirePushedBase);
+                $repoBlock[$root] = $worktree
+                    ? $this->prepareWorktree($root, $dryRun, (string) $autoBranchName, $base, $timeout)
+                    : $this->prepareRepository($root, $dryRun, $autoBranchName);
             }
 
             $block = $repoBlock[$root];
@@ -187,11 +200,29 @@ class UpdateOrchestrator
                 return UpdateResult::dryRun($project);
             }
 
-            $branch  = $autoBranchName;
-            $process = $this->composerRunner->createUpdateProcess($project->path, $timeout, $packages);
+            $branch = $autoBranchName;
+            $path   = $project->path;
+
+            if ($worktree) {
+                $path = $this->worktrees->pathFor($root, $project->path);
+
+                if (!is_file($path . '/composer.json')) {
+                    return UpdateResult::failed(
+                        $project,
+                        'Not on the remote',
+                        errorOutput: 'The project is not on the remote branch that the pull request would be for. Push it first.',
+                        branch: $branch,
+                    );
+                }
+
+                $this->worktrees->copyEnvironment($project->path, $path);
+            }
+
+            $before  = $this->lockFiles->snapshot($path);
+            $process = $this->composerRunner->createUpdateProcess($path, $timeout, $packages);
             $process->start();
 
-            return $process;
+            return ['process' => $process, 'path' => $path, 'before' => $before];
         } catch (ProcessException $e) {
             return UpdateResult::failed(
                 $project,
@@ -225,23 +256,10 @@ class UpdateOrchestrator
      *
      * @return array{status: UpdateStatus, reason: string, error: string}|null Why it is blocked, or null if ready
      */
-    private function prepareRepository(
-        string $root,
-        bool $dryRun,
-        ?string $autoBranchName,
-        bool $requirePushedBase,
-    ): ?array
+    private function prepareRepository(string $root, bool $dryRun, ?string $autoBranchName): ?array
     {
         if (!$this->gitGuard->isClean($root)) {
             return $this->block(UpdateStatus::SKIPPED, self::SKIP_REASON_DIRTY);
-        }
-
-        if (
-            $requirePushedBase
-            && $autoBranchName !== null
-            && $this->branchManager->getPushedBase($root, $autoBranchName) === null
-        ) {
-            return $this->block(UpdateStatus::SKIPPED, self::SKIP_REASON_UNPUSHED_BASE);
         }
 
         // Already being on the update branch means an earlier run can be continued
@@ -260,6 +278,37 @@ class UpdateOrchestrator
         try {
             $this->branchManager->createBranch($root, $autoBranchName);
         } catch (OrchardException $e) {
+            return $this->block(UpdateStatus::FAILED, self::FAIL_REASON_BRANCH, $e->getMessage());
+        }
+
+        return null;
+    }
+
+    /**
+     * Check that a repository can get a pull request, and create a separate copy for the update.
+     *
+     * @return array{status: UpdateStatus, reason: string, error: string}|null Why it is blocked, or null if ready
+     */
+    private function prepareWorktree(string $root, bool $dryRun, string $branch, ?string $target, int $timeout): ?array
+    {
+        $base = $this->branchManager->getRemoteBase($root, $target);
+
+        if ($base === null) {
+            return $this->block(UpdateStatus::SKIPPED, self::SKIP_REASON_UNPUSHED_BASE);
+        }
+
+        // Continue on a branch of an earlier run, but never on someone else's
+        if ($this->branchManager->branchExists($root, $branch) && !$this->branchManager->isOwnBranch($root, $branch)) {
+            return $this->block(UpdateStatus::SKIPPED, self::SKIP_REASON_BRANCH_EXISTS);
+        }
+
+        if ($dryRun) {
+            return null;
+        }
+
+        try {
+            $this->worktrees->open($root, $branch, $base, $timeout);
+        } catch (OrchardException|ProcessException $e) {
             return $this->block(UpdateStatus::FAILED, self::FAIL_REASON_BRANCH, $e->getMessage());
         }
 
@@ -295,7 +344,7 @@ class UpdateOrchestrator
      * After a successful update that changed something, this starts the checks one by one.
      *
      * @param array{
-     *     project: Project, process: Process, start: float, before: array<string, string>,
+     *     project: Project, process: Process, path: string, start: float, before: array<string, string>,
      *     packages: list<string>, check: ?string, checks: list<string>,
      *     nested: list<string>|null, files: list<string>
      * } $job
@@ -325,13 +374,13 @@ class UpdateOrchestrator
                 : sprintf('Timed out after %ds', $seconds);
         }
 
-        $changes = $this->lockFiles->changesSince($job['before'], $project->path);
+        $changes = $this->lockFiles->changesSince($job['before'], $job['path']);
         $output  = $process->getOutput();
         $error   = $process->getErrorOutput();
 
         // Checks can leave files behind, so this must happen before they run
         if ($failure === null && $check === null && $job['nested'] !== null) {
-            $files = $this->gitGuard->changedFiles($project->path, $job['nested']);
+            $files = $this->gitGuard->changedFiles($job['path'], $job['nested']);
 
             if ($files === null) {
                 $failure = 'Could not list the changed files';
@@ -349,7 +398,7 @@ class UpdateOrchestrator
 
             try {
                 $job['check']   = $next;
-                $job['process'] = Process::fromShellCommandline($next, $project->path, timeout: $timeout ?: null);
+                $job['process'] = Process::fromShellCommandline($next, $job['path'], timeout: $timeout ?: null);
                 $job['process']->start();
 
                 return null;

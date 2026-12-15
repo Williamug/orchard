@@ -73,7 +73,16 @@ class UpdatePlanner
      */
     public function verify(UpdateResult $result, int $timeout): UpdateResult
     {
-        $audit = $this->auditRunner->check($result->project, $timeout);
+        // A pull request's update ran in a separate copy
+        $project = $result->workingCopy === null ? $result->project : new Project(
+            $result->project->name,
+            $result->workingCopy,
+            $result->project->laravelVersion,
+            $result->project->phpConstraint,
+            $result->project->isGitRepo,
+            $result->project->isGitClean,
+        );
+        $audit   = $this->auditRunner->check($project, $timeout);
 
         if ($audit->passed()) {
             return $result;

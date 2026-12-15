@@ -78,6 +78,8 @@ By default, Orchard leaves the changes uncommitted in your current branch. You c
 
 Failed updates and failed checks are never committed. To be sure that only working updates are, add `--check`.
 
+With `--commit` and `--auto-branch`, the update happens in your project folder, so projects with uncommitted changes are skipped. `--pull-request` works in a separate copy instead, [as described below](#pull-requests).
+
 There is deliberately no setting that turns on commits or pull requests permanently.
 
 ### What a commit contains
@@ -92,11 +94,22 @@ Your commit hooks run as usual.
 
 `--pull-request` needs the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`.
 
-- **Switch to your main branch first.** The pull request goes to the branch you are on. Orchard warns you if that isn't the default branch.
-- **Push your own commits first.** Otherwise the pull request would publish them too, so Orchard skips the project.
+**Your project folder is never touched.** Orchard makes a separate, temporary copy of the repository, starting from what is on GitHub. The update, the checks and the commit happen there. The copy is deleted afterwards. So:
+
+- Projects with uncommitted changes are updated too, and those changes stay where they are.
+- Commits that you haven't pushed are never published.
+- Your branch and your installed packages stay as they are.
+
+The pull request goes to the branch you are on, as it is on GitHub. Orchard warns you if that isn't the default branch. To choose another branch without switching, use `--base`:
+
+```bash
+orchard update --pull-request --base=main
+```
+
+- Files at the top of the project that git ignores, such as `.env` or `boost.json`, are copied too. Composer scripts and checks such as `php artisan test` often need them. Being ignored, they are never committed. Folders such as `vendor` and `storage` are not copied, and neither are files over 1 MB.
+- Composer installs the packages in the copy from scratch, so the first update takes a bit longer. Composer's cache makes it fast.
 - Projects in the same repository share a pull request.
-- Afterwards, you are back on the branch you were on. The `vendor` directory keeps the updated packages until you run `composer install`.
-- If pushing or opening the pull request fails, run the same command again that day to continue.
+- If pushing or opening the pull request fails, the update branch is kept. Run the same command again that day to continue.
 
 ## When a project is skipped
 
@@ -107,24 +120,25 @@ Orchard gives a reason for every project it skips:
 | `DIRTY_GIT` | The repository has uncommitted changes | Commit or stash them |
 | `NOT_GIT_REPO` | The project is not in a git repository | Run `git init` and commit |
 | `BRANCH_EXISTS` | The update branch exists but is not checked out | Check it out to continue on it, or delete it |
-| `UNPUSHED_BASE` | `--pull-request` needs a checked out branch that is on the remote, without unpushed commits | Push your commits, or switch to your main branch |
+| `UNPUSHED_BASE` | `--pull-request` needs a checked out branch that is on the remote | Push the branch, or use `--base` |
 | `NOT_INSTALLED` | The project doesn't have the package given with `--package` | Nothing |
 | `NOT_VULNERABLE` | `--security` found no known vulnerabilities | Nothing |
 | `DRY_RUN` | The project would be updated | Run again without `--dry-run` |
 
-`DIRTY_GIT` is common after an earlier update, because that changed `composer.lock`. Commit or discard the change, or use `--commit` next time.
+`DIRTY_GIT` is common after an earlier update, because that changed `composer.lock`. Commit or discard the change, or use `--commit` next time. `--pull-request` never skips a project for this.
 
-Projects in the same repository are checked together, so uncommitted changes in one of them skip all of them.
+Projects in the same repository are checked together, so uncommitted changes in one of them skip all of them, unless you use `--pull-request`.
 
 ## When an update fails
 
-Orchard shows the error and continues with the other projects. The failed project is left as it is, so you can look at it. To go back to where you were, discard the changes with git and run `composer install`.
+Orchard shows the error and continues with the other projects. The failed project is left as it is, so you can look at it. To go back to where you were, discard the changes with git and run `composer install`. With `--pull-request`, nothing needs undoing: the update ran in a copy, which is deleted.
 
 | Reason | Meaning |
 | :--- | :--- |
 | `Composer exited with code …` | Composer could not update the project. Its error is shown below |
 | `Check failed: …` | The update worked, but a check did not succeed |
 | `Timed out after …` | The update took longer than the [`timeout` setting](configuration.md) allows |
-| `BRANCH_FAILED` | Git could not create the update branch |
+| `BRANCH_FAILED` | Git could not create the update branch, or the copy for a pull request. Often the network, or a `--base` branch that doesn't exist |
+| `Not on the remote` | The project is not on the branch that the pull request is for. Push it first |
 | `AUDIT_FAILED` | `--security` could not check the project |
 | `Commit failed`, `Push failed`, `Pull request failed` | The update worked, but could not be published |

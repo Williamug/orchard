@@ -28,6 +28,7 @@ class GitPublisher
     public function __construct(
         private readonly GitGuard $gitGuard,
         private readonly GitBranchManager $branches,
+        private readonly WorktreeManager $worktrees,
     ) {}
 
     /**
@@ -55,7 +56,7 @@ class GitPublisher
      * @return array<string, array{base: string, default: string|null}>
      *     By project path. The default branch is null if the remote did not tell.
      */
-    public function targets(array $projects, string $updateBranch, int $timeout = 0): array
+    public function targets(array $projects, int $timeout = 0, ?string $target = null): array
     {
         $byRoot  = [];
         $targets = [];
@@ -68,7 +69,7 @@ class GitPublisher
             }
 
             if (!array_key_exists($root, $byRoot)) {
-                $base          = $this->branches->getPushedBase($root, $updateBranch);
+                $base          = $this->branches->getRemoteBase($root, $target);
                 $byRoot[$root] = $base === null ? null : [
                     'base'    => $base['remoteName'],
                     'default' => $this->defaultBranch($root, $base['remote'], $timeout),
@@ -109,8 +110,8 @@ class GitPublisher
         }
 
         try {
-            $root   = $this->gitGuard->getRoot($result->project->path) ?? $result->project->path;
-            $prefix = $this->run(['git', 'rev-parse', '--show-prefix'], $result->project->path);
+            $root   = $this->gitGuard->getRoot($result->path()) ?? $result->path();
+            $prefix = $this->run(['git', 'rev-parse', '--show-prefix'], $result->path());
             $result = $result->with(otherFiles: array_values(array_diff($result->files, [$prefix . 'composer.lock'])));
 
             $this->run(
@@ -130,7 +131,7 @@ class GitPublisher
 
     /**
      * Push the update branch of each repository, open a pull request for it and
-     * return to the branch that the update started from.
+     * remove the separate copies that the updates ran in.
      *
      * @param list<UpdateResult> $results
      * @return list<UpdateResult>
@@ -154,12 +155,16 @@ class GitPublisher
 
             try {
                 $branch = (string) $results[$indexes[0]]->branch;
-                $base   = $this->branches->getPushedBase($root, $branch)
-                    ?? throw new RuntimeException('The branch to merge into is no longer up to date with its remote.');
+                $base   = $this->worktrees->base($root);
+                $start  = $this->worktrees->start($root);
+
+                if ($base === null || $start === null) {
+                    throw new RuntimeException('The update did not run in a separate copy.');
+                }
                 $url    = null;
 
                 // Includes commits of an earlier run that could not be pushed
-                if ($this->run(['git', 'rev-list', '--count', "{$base['name']}..$branch"], $root) !== '0') {
+                if ($this->run(['git', 'rev-list', '--count', "$start..$branch"], $root) !== '0') {
                     $this->run(
                         ['git', 'push', '--set-upstream', $base['remote'], "refs/heads/$branch:refs/heads/$branch"],
                         $root,
@@ -168,7 +173,7 @@ class GitPublisher
 
                     $step = 'Pull request failed';
                     $url  = $this->findPullRequest($root, $branch, $timeout)
-                        ?? $this->createPullRequest($root, $branch, $base, $timeout);
+                        ?? $this->createPullRequest($root, $branch, $start, $base['remoteName'], $timeout);
                 }
 
                 foreach ($indexes as $index) {
@@ -178,13 +183,9 @@ class GitPublisher
                 foreach ($indexes as $index) {
                     $results[$index] = $this->failed($results[$index], $step, $e);
                 }
-
-                continue;
-            }
-
-            // Another project in the repository may have failed. Its changes belong to the update branch.
-            if ($this->gitGuard->isClean($root)) {
-                $this->branches->leave($root, $branch, $base['name'], delete: $url === null);
+            } finally {
+                // A branch that could not be pushed stays, so that the next run can continue on it
+                $this->worktrees->close($root);
             }
         }
 
@@ -209,12 +210,9 @@ class GitPublisher
         return null;
     }
 
-    /**
-     * @param array{name: string, remote: string, remoteName: string} $base
-     */
-    private function createPullRequest(string $root, string $branch, array $base, int $timeout): string
+    private function createPullRequest(string $root, string $branch, string $start, string $base, int $timeout): string
     {
-        $log     = $this->run(['git', 'log', '--reverse', '--format=%s%x00%b%x00', "{$base['name']}..$branch"], $root);
+        $log     = $this->run(['git', 'log', '--reverse', '--format=%s%x00%b%x00', "$start..$branch"], $root);
         $commits = array_chunk(array_map('trim', explode("\0", rtrim($log, "\0"))), 2);
 
         [$title, $body] = count($commits) === 1
@@ -225,7 +223,7 @@ class GitPublisher
             ))];
 
         $output = $this->run(
-            ['gh', 'pr', 'create', '--head', $branch, '--base', $base['remoteName'], '--title', $title, '--body-file', '-'],
+            ['gh', 'pr', 'create', '--head', $branch, '--base', $base, '--title', $title, '--body-file', '-'],
             $root,
             $timeout,
             $body,
@@ -237,7 +235,7 @@ class GitPublisher
 
     private function commitMessage(UpdateResult $result, string $root): string
     {
-        $subject = realpath($result->project->path) === realpath($root)
+        $subject = realpath($result->path()) === realpath($root)
             ? self::SUBJECT
             : self::SUBJECT . ' in ' . $result->project->name;
 
