@@ -18,11 +18,12 @@ Install Orchard on Linux, macOS or Windows, with Composer or from source, and ke
 
 ## 2. [Checking your projects](checking-projects.md)
 
-See every project at a glance in your browser or terminal: versions, support, git state, outdated and vulnerable packages.
+See every project at a glance in your browser or terminal, and get a notification when one has a new problem.
 
 - [Which projects Orchard finds](checking-projects.md#which-projects-orchard-finds)
 - [In your browser: `serve`](checking-projects.md#in-your-browser-serve)
 - [On one screen in the terminal: `ui`](checking-projects.md#on-one-screen-in-the-terminal-ui)
+- [Every day, with notifications: `schedule` and `check`](checking-projects.md#every-day-with-notifications-schedule-and-check)
 - [As plain output: `status`, `outdated` and `audit`](checking-projects.md#as-plain-output-status-outdated-and-audit)
   - [Laravel and PHP support](checking-projects.md#laravel-and-php-support)
   - [Vulnerabilities](checking-projects.md#vulnerabilities)
@@ -61,6 +62,7 @@ Run Orchard in scripts and CI, with JSON output and exit codes.
   - [`outdated`](automation.md#outdated)
   - [`audit`](automation.md#audit)
   - [`update`](automation.md#update)
+  - [`check`](automation.md#check)
 
 ## More
 

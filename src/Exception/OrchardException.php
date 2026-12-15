@@ -50,4 +50,9 @@ class OrchardException extends \RuntimeException
     {
         return new self(sprintf('Could not create branch "%s": %s', $branch, $error));
     }
+
+    public static function scheduleFailed(string $error): self
+    {
+        return new self('Could not set up the daily check: ' . $error);
+    }
 }
