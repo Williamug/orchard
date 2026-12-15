@@ -1,6 +1,6 @@
 # Automation
 
-[← Back to the overview](../README.md)
+[Orchard](../README.md) › [Documentation](README.md) › Automation
 
 - [Running without questions](#running-without-questions)
 - [Exit codes](#exit-codes)
@@ -120,3 +120,7 @@ The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`,
 | `other_files` | Committed files other than `composer.lock` |
 | `pull_request` | URL of the pull request, or `null` |
 | `base` | Branch that the pull request is for, or `null` |
+
+---
+
+[← Configuration](configuration.md) · [All documentation](README.md) · [Contributing →](../CONTRIBUTING.md)

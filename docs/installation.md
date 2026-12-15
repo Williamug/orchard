@@ -1,6 +1,14 @@
 # Installation
 
-[← Back to the overview](../README.md)
+[Orchard](../README.md) › [Documentation](README.md) › Installation
+
+- [Requirements](#requirements)
+- [Linux and macOS](#linux-and-macos)
+- [With Composer](#with-composer)
+- [Windows](#windows)
+- [Check that it works](#check-that-it-works)
+- [Updating Orchard](#updating-orchard)
+- [From source](#from-source)
 
 ## Requirements
 
@@ -70,3 +78,7 @@ php bin/orchard --version
 ```
 
 `self-update` only works for the downloaded file. From source, use `git pull` and `composer install`.
+
+---
+
+[← Overview](../README.md) · [All documentation](README.md) · [Checking your projects →](checking-projects.md)

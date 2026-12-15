@@ -1,6 +1,6 @@
 # Checking your projects
 
-[← Back to the overview](../README.md)
+[Orchard](../README.md) › [Documentation](README.md) › Checking your projects
 
 Nothing on this page changes your projects, except updates that you confirm in `orchard ui`.
 
@@ -35,10 +35,19 @@ orchard serve
 
 Open the address it prints, by default `http://127.0.0.1:8484`. Use `--port` to choose another port, and `Ctrl+C` to stop.
 
-You can sort, filter and search the projects. Open one to see its vulnerable Composer and npm packages, with links, and its outdated packages.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/dashboard-dark.png">
+  <img src="images/dashboard-light.png" alt="The browser dashboard with eight example projects, their Laravel versions, git state, when their packages were updated, and their outdated and vulnerable packages">
+</picture>
+
+You can sort, filter and search the projects. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
 
 - **Packages updated** is when `composer.lock` or `package-lock.json` was last committed. Sort by it to find the projects that have waited longest.
-- **Uncommitted changes (5)** shows how many files have changed since the last commit. Click it to list them: their names and whether they changed, are new or were deleted, but not their content. Each project's page lists them too, with the date of the last commit. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
+- **Uncommitted changes (5)** shows how many files have changed since the last commit. Click it to list them: their names and whether they changed, are new or were deleted, but not their content. Each project's page lists them too, with the date of the last commit.
+
+Open a project to see everything about it: its Laravel and PHP versions and how long they get fixes, its uncommitted files, its vulnerable Composer and npm packages with links to each advisory, and its outdated packages.
+
+<img src="images/project-page.png" alt="The page of the example project billing-api: Laravel 11 without security fixes, two uncommitted files, and its vulnerable packages">
 
 The page is private and read-only:
 - It cannot update or change your projects.
@@ -51,22 +60,13 @@ The page is private and read-only:
 orchard ui
 ```
 
-```
- 🍃 Orchard  5 project(s)  1 vulnerable  1 selected
-
-     Project  Laravel    Git        Outdated  Vulnerable
-   ◻ api      v12.1.0    clean      2         none
- › ◼ blog     v12.1.0    dirty (3)  …         …
-   ◻ shop     v12.1.0    clean      2         1 (critical)
-
- space select  a all  / find  enter open  u update  s security  r reload  q quit
-```
+<img src="images/terminal-dashboard.png" alt="orchard ui in a terminal, listing eight example projects with their Laravel version, git state, outdated packages and vulnerabilities">
 
 `dirty (3)` means three files have uncommitted changes. Open the project to see which, and when its last commit and package update were.
 
 `1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. Composer and npm packages are counted together; open the project to see them separately. If a check shows `unknown`, open the project to see why.
 
-Both dashboards check npm packages the way `orchard audit` does, if npm is installed. `s` updates only Composer packages: fix npm packages with `npm audit fix` in the project.
+Both dashboards check npm packages the way `orchard audit` does, if npm is installed.
 
 | Key | What it does |
 | :--- | :--- |
@@ -79,7 +79,11 @@ Both dashboards check npm packages the way `orchard audit` does, if npm is insta
 | `r` | Check everything again |
 | `q` | Quit |
 
-Updates are shown first and need your confirmation. They follow your configuration, including `parallel`, `auto_branch` and `checks`. Failed projects stay selected, so you can press `u` to try again. Press `Ctrl+C` twice to stop running updates.
+Updates are shown first and need your confirmation. In this preview, `1` and `2` switch Composer and npm packages on or off; with `s`, npm packages are fixed with `npm audit fix`. Projects with uncommitted changes are skipped, and the preview says so.
+
+<img src="images/terminal-update.png" alt="The update preview in orchard ui: five example projects with the packages that will be updated, and three skipped because they have uncommitted changes">
+
+Updates follow your configuration, including `parallel`, `auto_branch` and `checks`. Failed projects stay selected, so you can press `u` to try again. Press `Ctrl+C` twice to stop running updates.
 
 To commit updates or open pull requests, use [`orchard update`](updating-projects.md) instead. The screen needs at least 60 × 10 characters, and is not available on Windows.
 
@@ -124,3 +128,7 @@ JavaScript packages are read from `package-lock.json`, so `node_modules` doesn't
 - **`--no-npm`** checks only Composer packages.
 
 For scripts and CI, see [Automation](automation.md).
+
+---
+
+[← Installation](installation.md) · [All documentation](README.md) · [Updating your projects →](updating-projects.md)
