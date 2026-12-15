@@ -39,7 +39,8 @@ class SchedulerTest extends TestCase
     {
         $scheduler = $this->scheduler('Darwin');
         $where     = $scheduler->install(self::COMMAND, 9, 5);
-        $plist     = (string) file_get_contents($where);
+        // The source can have Windows line endings
+        $plist     = str_replace("\r\n", "\n", (string) file_get_contents($where));
 
         self::assertSame($this->home . '/Library/LaunchAgents/io.github.williamug.orchard.plist', $where);
         self::assertStringContainsString("<string>--path=/home/me/my sites</string>", $plist);
