@@ -91,6 +91,7 @@ class ProjectScanner
         $isGitRepo     = $this->gitGuard->isRepo($path);
         $laravel       = $this->detector->getLaravelVersion($path);
         $phpConstraint = $this->detector->getPhpConstraint($path);
+        $uncommitted   = $isGitRepo ? $this->gitGuard->uncommittedFiles($path) : null;
 
         return new Project(
             name: $name,
@@ -98,9 +99,12 @@ class ProjectScanner
             laravelVersion: $laravel,
             phpConstraint: $phpConstraint,
             isGitRepo: $isGitRepo,
-            isGitClean: $isGitRepo && $this->gitGuard->isClean($path),
+            isGitClean: $isGitRepo && ($uncommitted !== null ? $uncommitted === [] : $this->gitGuard->isClean($path)),
             laravelSupport: $this->support->laravel($laravel),
             phpSupport: $this->support->php($phpConstraint, $this->detector->getPhpPlatform($path)),
+            lastCommit: $isGitRepo ? $this->gitGuard->lastCommitDate($path) : null,
+            packagesUpdated: $isGitRepo ? $this->gitGuard->lastCommitDate($path, ['composer.lock', 'package-lock.json']) : null,
+            uncommittedFiles: $uncommitted,
         );
     }
 

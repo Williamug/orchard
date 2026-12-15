@@ -167,6 +167,23 @@ class DashboardTest extends TestCase
         self::assertStringContainsString('Not checked, because it uses yarn.lock.', $this->render(height: 30));
     }
 
+    public function testDetailsShowActivityAndUncommittedFiles(): void
+    {
+        $this->dashboard->rows[0]->project = new Project('api', '/api', 'v12.0.0', '^8.2', true, false,
+            lastCommit: date('c', time() - 2 * 86400),
+            packagesUpdated: null,
+            uncommittedFiles: [['path' => 'routes/web.php', 'state' => 'changed'], ['path' => 'old.php', 'state' => 'deleted']],
+        );
+
+        self::assertMatchesRegularExpression('~› ◻ api +v12\.0\.0 +dirty \(2\)~u', $this->render());
+
+        $this->press(Key::ENTER);
+        $screen = $this->render(height: 30);
+
+        self::assertStringContainsString('Last commit 2 days ago   Packages updated never', $screen);
+        self::assertStringContainsString("Uncommitted files  2\n  changed   routes/web.php\n  deleted   old.php", $screen);
+    }
+
     public function testDetailsShowSupportStatus(): void
     {
         $policy = new SupportPolicy(today: '2026-12-15');

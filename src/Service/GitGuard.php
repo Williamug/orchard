@@ -82,4 +82,55 @@ class GitGuard
             array_values(array_filter(explode("\0", $process->getOutput()), static fn (string $entry) => $entry !== '')),
         );
     }
+
+    /**
+     * The repository's uncommitted files, relative to its root, as git status shows them.
+     *
+     * @return list<array{path: string, state: string}>|null State is changed, new, deleted or conflict. Null if git could not tell.
+     */
+    public function uncommittedFiles(string $path): ?array
+    {
+        $process = new Process(['git', 'status', '--porcelain', '-z', '--no-renames'], $path);
+        $process->run();
+
+        if (!$process->isSuccessful()) {
+            return null;
+        }
+
+        $files = [];
+
+        foreach (explode("\0", $process->getOutput()) as $entry) {
+            if (strlen($entry) < 4) {
+                continue;
+            }
+
+            // A two-letter state: the staged change, then the unstaged one
+            $state   = substr($entry, 0, 2);
+            $files[] = ['path' => substr($entry, 3), 'state' => match (true) {
+                $state === '??'                                     => 'new',
+                str_contains($state, 'U') || $state === 'AA'        => 'conflict',
+                str_contains($state, 'D')                           => 'deleted',
+                str_contains($state, 'A')                           => 'new',
+                default                                             => 'changed',
+            }];
+        }
+
+        return $files;
+    }
+
+    /**
+     * When the last commit that changed these files, or anything in $path, was made.
+     *
+     * @param list<string> $files Relative to $path
+     * @return string|null An ISO 8601 date, or null without such a commit
+     */
+    public function lastCommitDate(string $path, array $files = []): ?string
+    {
+        $process = new Process(['git', 'log', '-1', '--format=%cI', '--', ...($files ?: ['.'])], $path);
+        $process->run();
+        $date = trim($process->getOutput());
+
+        return $process->isSuccessful() && $date !== '' ? $date : null;
+    }
+
 }
