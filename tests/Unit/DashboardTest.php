@@ -184,6 +184,21 @@ class DashboardTest extends TestCase
         self::assertStringContainsString("Uncommitted files  2\n  changed   routes/web.php\n  deleted   old.php", $screen);
     }
 
+    public function testAWaitingUpdateIsMarkedAndExplained(): void
+    {
+        $this->dashboard->rows[0]->project = new Project('api', '/api', 'v12.0.0', '^8.2', true, true, pendingUpdates: [
+            ['branch' => 'chore/orchard-update-2026-12-15', 'date' => '2026-12-15T10:00:00+00:00', 'pull_request' => 'https://example.com/pull/27'],
+        ]);
+
+        self::assertMatchesRegularExpression('~› ◻ api +v12\.0\.0 +clean ↗~u', $this->render());
+
+        $this->press(Key::ENTER);
+        $screen = $this->render(height: 30);
+
+        self::assertStringContainsString('↗ An update waits to be merged: https://example.com/pull/27', $screen);
+        self::assertStringContainsString('The checks below are without it.', $screen);
+    }
+
     public function testDetailsShowSupportStatus(): void
     {
         $policy = new SupportPolicy(today: '2026-12-15');

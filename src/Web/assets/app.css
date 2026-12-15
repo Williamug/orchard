@@ -126,3 +126,10 @@ tr:has(+ tr.files-row) td { border-bottom: 0; }
 .state-new { color: var(--good); }
 .state-deleted, .state-conflict { color: var(--critical); }
 time { white-space: nowrap; }
+
+/* An update that waits in a pull request */
+.mark-pending::before { content: "↗"; color: var(--accent); }
+.pending { margin-top: 4px; white-space: normal; }
+.pending code { font-size: 12px; overflow-wrap: anywhere; }
+.pending-notice { margin: 16px 0 0; border-color: var(--accent); }
+.pending-notice p:last-child { margin-bottom: 0; }

@@ -185,6 +185,8 @@ class GitPublisher
                     $step = 'Pull request failed';
                     $url  = $this->findPullRequest($root, $branch, $timeout)
                         ?? $this->createPullRequest($root, $branch, $start, $base['remoteName'], $timeout);
+
+                    $this->rememberPullRequest($root, $branch, $url);
                 }
 
                 foreach ($indexes as $index) {
@@ -201,6 +203,18 @@ class GitPublisher
         }
 
         return $results;
+    }
+
+    /**
+     * So that the dashboards can link to it while the update waits to be merged.
+     */
+    private function rememberPullRequest(string $root, string $branch, string $url): void
+    {
+        try {
+            $this->run(['git', 'config', sprintf('branch.%s.%s', $branch, GitGuard::PULL_REQUEST_KEY), $url], $root);
+        } catch (ProcessException) {
+            // Only the link is lost
+        }
     }
 
     private function findPullRequest(string $root, string $branch, int $timeout): ?string

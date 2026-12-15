@@ -44,6 +44,7 @@ Open the address it prints, by default `http://127.0.0.1:8484`. Use `--port` to 
 You can sort, filter and search the projects. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
 
 - **Packages updated** is when `composer.lock` or `package-lock.json` was last committed. Sort by it to find the projects that have waited longest.
+- **↗ update waiting in pull request #27** means that `orchard update --pull-request` made an update that isn't merged yet. Until it is, the checks show the project without it. See [Pull requests](updating-projects.md#pull-requests).
 - **Uncommitted changes (5)** shows how many files have changed since the last commit. Click it to list them: their names and whether they changed, are new or were deleted, but not their content. Each project's page lists them too, with the date of the last commit.
 
 Open a project to see everything about it: its Laravel and PHP versions and how long they get fixes, its uncommitted files, its vulnerable Composer and npm packages with links to each advisory, and its outdated packages.
@@ -63,7 +64,7 @@ orchard ui
 
 <img src="images/terminal-dashboard.png" alt="orchard ui in a terminal, listing eight example projects with their Laravel version, git state, outdated packages and vulnerabilities">
 
-`dirty (3)` means three files have uncommitted changes. Open the project to see which, and when its last commit and package update were.
+`dirty (3)` means three files have uncommitted changes. Open the project to see which, and when its last commit and package update were. `↗` means an update waits in a pull request: the project's page links to it.
 
 `1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. Composer and npm packages are counted together; open the project to see them separately. If a check shows `unknown`, open the project to see why.
 

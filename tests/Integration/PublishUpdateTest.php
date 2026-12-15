@@ -206,6 +206,13 @@ class PublishUpdateTest extends TestCase
         self::assertSame('main', $this->git($app, 'branch', '--show-current'));
         self::assertSame($main, $this->git($app, 'rev-parse', 'main'));
         self::assertStringStartsWith($main, $this->git($app, 'ls-remote', 'origin', 'refs/heads/main'));
+
+        // Noted for the dashboards, which show the update as waiting
+        self::assertSame('https://example.com/pull/1', $this->git($app, 'config', "branch.{$this->branch}.orchard-pull-request"));
+        self::assertSame(
+            [['branch' => $this->branch, 'pull_request' => 'https://example.com/pull/1']],
+            array_map(static fn (array $update) => array_diff_key($update, ['date' => 0]), (new \Orchard\Service\GitGuard())->pendingUpdates($app, 'chore/orchard-update')),
+        );
     }
 
     public function testWarnsWhenThePullRequestIsNotForTheDefaultBranch(): void

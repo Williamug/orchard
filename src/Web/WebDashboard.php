@@ -133,6 +133,7 @@ class WebDashboard
                 'last_commit'     => $row->project->lastCommit,
                 'updated'         => $row->project->packagesUpdated,
                 'uncommitted'     => $row->project->uncommittedFiles,
+                'pending'         => $row->project->pendingUpdates,
                 'outdated'        => $this->outdated($row->outdated),
                 'vulnerabilities' => $this->vulnerabilities($row->audit),
                 'npm'             => $row->checksNpm ? $this->npm($row->npm) : null,

@@ -63,6 +63,7 @@ A list with one entry per project:
 | `laravel_support`, `php_support` | Whether that version still gets fixes, or `null`. Only in `status` |
 | `last_commit` | Date of the last commit in the project, such as `2026-12-02T14:21:16+03:00`, or `null` |
 | `packages_updated` | Date of the last commit that changed `composer.lock` or `package-lock.json`, or `null` |
+| `pending_updates` | Update branches that are not merged yet, newest first: `branch`, `date` and `pull_request` (its URL, or `null` if Orchard didn't open one) |
 | `uncommitted_files` | The repository's uncommitted files: `path` (from the repository root) and `state` (`changed`, `new`, `deleted` or `conflict`). `null` outside git |
 
 `laravel_support` and `php_support` contain:

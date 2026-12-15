@@ -214,6 +214,26 @@ class ReporterTest extends TestCase
         self::assertSame(['path' => 'b.php', 'state' => 'new'], $json['uncommitted_files'][1]);
     }
 
+    public function testStatusListsUpdatesWaitingToBeMerged(): void
+    {
+        $waiting = new Project('api', '/tmp/api', 'v13.0.0', '^8.3', true, true, pendingUpdates: [
+            ['branch' => 'chore/orchard-update-2026-12-15', 'date' => '2026-12-15T10:00:00+00:00', 'pull_request' => 'https://example.com/pull/27'],
+        ]);
+        $branch = new Project('blog', '/tmp/blog', 'v13.0.0', '^8.3', true, true, pendingUpdates: [
+            ['branch' => 'chore/orchard-update-2026-12-14', 'date' => '2026-12-14T10:00:00+00:00', 'pull_request' => null],
+        ]);
+
+        $output = new BufferedOutput();
+        (new Reporter())->renderStatusHuman($output, [new StatusResult($waiting, '2.8'), new StatusResult($branch, '2.8')]);
+        $text = str_replace(PHP_EOL, "\n", $output->fetch());
+
+        self::assertStringContainsString("Updates waiting to be merged\n  ↗ api   https://example.com/pull/27\n  ↗ blog  branch chore/orchard-update-2026-12-14\n", $text);
+
+        $output = new BufferedOutput();
+        (new Reporter())->renderStatusJson($output, [new StatusResult($waiting, '2.8')]);
+        self::assertSame('https://example.com/pull/27', json_decode($output->fetch(), true)[0]['pending_updates'][0]['pull_request']);
+    }
+
     public function testStatusWithoutProblemsHasNoList(): void
     {
         $output = new BufferedOutput();

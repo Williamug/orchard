@@ -23,11 +23,19 @@ class ProjectScanner
      */
     private const TEST_DIRECTORIES = ['tests', 'Tests'];
 
+    // The update branches to look for, from the configuration
+    private string $branchPrefix = 'chore/orchard-update';
+
     public function __construct(
         private readonly LaravelDetector $detector,
         private readonly GitGuard $gitGuard,
         private readonly SupportPolicy $support = new SupportPolicy(),
     ) {}
+
+    public function useBranchPrefix(string $prefix): void
+    {
+        $this->branchPrefix = $prefix;
+    }
 
     /**
      * Find Laravel projects in $basePath, which can itself be one.
@@ -105,6 +113,7 @@ class ProjectScanner
             lastCommit: $isGitRepo ? $this->gitGuard->lastCommitDate($path) : null,
             packagesUpdated: $isGitRepo ? $this->gitGuard->lastCommitDate($path, ['composer.lock', 'package-lock.json']) : null,
             uncommittedFiles: $uncommitted,
+            pendingUpdates: $isGitRepo ? $this->gitGuard->pendingUpdates($path, $this->branchPrefix) : [],
         );
     }
 

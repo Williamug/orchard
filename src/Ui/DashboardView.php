@@ -31,7 +31,7 @@ class DashboardView
     private const BOLD   = 'options=bold';
 
     // Widths of the columns after the name
-    private const COLUMNS = ['Laravel' => 11, 'Git' => 11, 'Outdated' => 10, 'Vulnerable' => 16];
+    private const COLUMNS = ['Laravel' => 11, 'Git' => 13, 'Outdated' => 10, 'Vulnerable' => 16];
 
     // Uncommitted files listed on a project's page
     private const MAX_FILES = 20;
@@ -151,6 +151,11 @@ class DashboardView
             default               => ['clean', self::GREEN],
         };
 
+        // An update waits to be merged: the project's page says where
+        if ($project->pendingUpdates !== []) {
+            $text .= ' ↗';
+        }
+
         return [Line::cell($text, self::COLUMNS['Git']), $style];
     }
 
@@ -233,6 +238,13 @@ class DashboardView
                 ['   Packages updated ', self::GRAY],
                 RelativeTime::since($project->packagesUpdated) ?? 'never',
             );
+        }
+
+        if ($project->pendingUpdates !== []) {
+            $update = $project->pendingUpdates[0];
+            $lines[] = '';
+            $lines[] = Line::format($width, ['  ↗ An update waits to be merged: ', self::CYAN], $update['pull_request'] ?? $update['branch']);
+            $lines[] = Line::format($width, ['    The checks below are without it. Merge it and pull to see its result.', self::GRAY]);
         }
 
         $lines[] = '';

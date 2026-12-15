@@ -72,6 +72,8 @@ abstract class ProjectCommand extends Command
      */
     protected function findProjects(InputInterface $input, Config $config): array
     {
+        $this->scanner->useBranchPrefix($config->branchPrefix);
+
         return $this->scanner->scan(
             $this->resolvePath($input, $config),
             $this->isRecursive($input, $config),
