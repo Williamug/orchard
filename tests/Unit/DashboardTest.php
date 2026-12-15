@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Tests\Unit;
 
 use Orchard\DTO\AuditResult;
+use Orchard\DTO\NpmAuditResult;
 use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
@@ -132,6 +133,37 @@ class DashboardTest extends TestCase
         self::assertMatchesRegularExpression('~› ◻ api +v12\.0 +clean +… +1 \(high\)~u', $screen);
         self::assertMatchesRegularExpression('~blog +v12\.0 +clean +unknown +…~u', $screen);
         self::assertStringContainsString('1 vulnerable', $screen);
+    }
+
+    public function testNpmFindingsCountInTheListAndHaveTheirOwnSection(): void
+    {
+        $api = $this->project('api');
+        $this->dashboard->rows[0]->checksNpm = true;
+        $this->dashboard->rows[1]->checksNpm = true;
+        $this->dashboard->checked($api, $this->audit($api));
+
+        // Composer's finding is shown while npm is still checking
+        self::assertMatchesRegularExpression('~› ◻ api +v12\.0 +clean +… +1 \(high\)~u', $this->render());
+
+        $this->dashboard->checked($api, new NpmAuditResult($api, [
+            new SecurityFinding('shell-quote', '1.8.4', 'critical', 'Command injection', 'GHSA-1', null, null),
+        ]));
+        $blog = $this->project('blog');
+        $this->dashboard->checked($blog, new AuditResult($blog));
+        $this->dashboard->checked($blog, new NpmAuditResult($blog, notChecked: 'not checked, because it uses yarn.lock. Only npm is supported.'));
+
+        $screen = $this->render();
+        self::assertMatchesRegularExpression('~api +v12\.0 +clean +… +2 \(critical\)~u', $screen);
+        self::assertMatchesRegularExpression('~blog +v12\.0 +clean +… +none~u', $screen);
+
+        $this->press(Key::ENTER);
+        $details = $this->render(height: 30);
+        self::assertStringContainsString('Vulnerable Composer packages  1', $details);
+        self::assertStringContainsString("Vulnerable npm packages  1\n  critical  shell-quote 1.8.4  GHSA-1", $details);
+        self::assertStringContainsString('Fix these with "npm audit fix"', $details);
+
+        $this->press(Key::ESCAPE, Key::DOWN, Key::ENTER);
+        self::assertStringContainsString('Not checked, because it uses yarn.lock.', $this->render(height: 30));
     }
 
     public function testDetails(): void

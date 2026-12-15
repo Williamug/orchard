@@ -8,6 +8,7 @@ use Orchard\DTO\Config;
 use Orchard\Exception\OrchardException;
 use Orchard\Service\AuditRunner;
 use Orchard\Service\ConfigLoader;
+use Orchard\Service\NpmAuditRunner;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
@@ -34,6 +35,7 @@ class ServeCommand extends ProjectCommand
         Reporter $reporter,
         private readonly OutdatedRunner $outdatedRunner,
         private readonly AuditRunner $auditRunner,
+        private readonly NpmAuditRunner $npmRunner,
     ) {
         parent::__construct($configLoader, $scanner, $reporter);
     }
@@ -56,7 +58,13 @@ class ServeCommand extends ProjectCommand
         $path      = realpath($path) ?: $path;
         $dashboard = new WebDashboard(
             fn () => $this->findProjects($input, $config),
-            new BackgroundChecks($this->outdatedRunner, $this->auditRunner, BackgroundChecks::DEFAULT_PARALLEL, $config->timeout),
+            new BackgroundChecks(
+                $this->outdatedRunner,
+                $this->auditRunner,
+                BackgroundChecks::DEFAULT_PARALLEL,
+                $config->timeout,
+                $this->npmRunner->isAvailable() ? $this->npmRunner : null,
+            ),
             $path,
             $this->isRecursive($input, $config),
         );
