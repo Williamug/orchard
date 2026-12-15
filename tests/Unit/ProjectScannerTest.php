@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Orchard\Tests\Unit;
 
+use Orchard\DTO\SupportState;
 use Orchard\Service\GitGuard;
 use Orchard\Service\LaravelDetector;
 use Orchard\Service\ProjectScanner;
+use Orchard\Service\SupportPolicy;
 use Orchard\Tests\RemovesDirectories;
 use PHPUnit\Framework\TestCase;
 
@@ -164,6 +166,25 @@ class ProjectScannerTest extends TestCase
     }
 
     // -------------------------------------------------------------------------
+
+    public function testScanReadsSupportStatus(): void
+    {
+        $this->createLaravelProject('app');
+        file_put_contents($this->tmpDir . '/app/composer.json', json_encode([
+            'require' => ['php' => '^8.1', 'laravel/framework' => '^10.0'],
+            'config'  => ['platform' => ['php' => '8.3.0']],
+        ]));
+        file_put_contents($this->tmpDir . '/app/composer.lock', json_encode([
+            'packages' => [['name' => 'laravel/framework', 'version' => 'v10.48.0']],
+        ]));
+
+        $project = $this->scanner->scan($this->tmpDir)[0];
+
+        self::assertSame('10', $project->laravelSupport?->version);
+        self::assertSame(SupportState::ENDED, $project->laravelSupport->state);
+        self::assertSame('8.3', $project->phpSupport?->version);
+        self::assertSame(SupportPolicy::PLATFORM, $project->phpSupport->basis);
+    }
 
     private function createLaravelProject(string $name): void
     {

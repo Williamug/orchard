@@ -13,7 +13,22 @@ final readonly class Project
         public ?string $phpConstraint,
         public bool $isGitRepo,
         public bool $isGitClean,
+        public ?SupportStatus $laravelSupport = null,
+        public ?SupportStatus $phpSupport = null,
     ) {}
+
+    /**
+     * Laravel and PHP versions without security fixes, now or soon.
+     *
+     * @return list<SupportStatus>
+     */
+    public function supportWarnings(): array
+    {
+        return array_values(array_filter(
+            [$this->laravelSupport, $this->phpSupport],
+            static fn (?SupportStatus $status) => $status?->needsAttention() ?? false,
+        ));
+    }
 
     public function gitStatus(): string
     {

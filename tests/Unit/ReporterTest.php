@@ -9,8 +9,10 @@ use Orchard\DTO\NpmAuditResult;
 use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
+use Orchard\DTO\StatusResult;
 use Orchard\DTO\UpdateResult;
 use Orchard\Service\Reporter;
+use Orchard\Service\SupportPolicy;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -168,6 +170,36 @@ class ReporterTest extends TestCase
         (new Reporter())->renderAuditResult($output, $result);
 
         return str_replace(PHP_EOL, "\n", $output->fetch());
+    }
+
+    public function testStatusListsVersionsWithoutSecurityFixes(): void
+    {
+        $policy = new SupportPolicy(today: '2026-12-15');
+        $old    = new Project('old', '/tmp/old', 'v10.0.0', '^8.1', true, true, $policy->laravel('v10.0.0'), $policy->php('^8.1'));
+        $new    = new Project('new', '/tmp/new', 'v13.0.0', '^8.3', true, true, $policy->laravel('v13.0.0'), $policy->php('^8.3'));
+
+        $output = new BufferedOutput();
+        (new Reporter())->renderStatusHuman($output, [new StatusResult($old, '2.8'), new StatusResult($new, '2.8')]);
+        $text = str_replace(PHP_EOL, "\n", $output->fetch());
+
+        self::assertMatchesRegularExpression('~✖ old  Laravel 10 +no security fixes since 4 Feb 2025\n  ✖      PHP 8\.1 +no security fixes since 31 Dec 2025\n~u', $text);
+        self::assertStringNotContainsString('✖ new', $text);
+        self::assertStringContainsString('PHP versions are the lowest that composer.json allows', $text);
+
+        $output = new BufferedOutput();
+        (new Reporter())->renderStatusJson($output, [new StatusResult($old, '2.8')]);
+        $json = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR)[0];
+
+        self::assertSame(['10', 'ended', '2025-02-04'], [$json['laravel_support']['version'], $json['laravel_support']['state'], $json['laravel_support']['until']]);
+        self::assertSame(SupportPolicy::LOWEST, $json['php_support']['basis']);
+    }
+
+    public function testStatusWithoutProblemsHasNoList(): void
+    {
+        $output = new BufferedOutput();
+        (new Reporter())->renderStatusHuman($output, [new StatusResult($this->project(), '2.8')]);
+
+        self::assertStringNotContainsString('without security fixes', $output->fetch());
     }
 
     public function testScanSeparatesGitStateFromPath(): void

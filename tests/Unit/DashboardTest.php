@@ -10,6 +10,7 @@ use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
 use Orchard\DTO\UpdateResult;
+use Orchard\Service\SupportPolicy;
 use Orchard\Ui\Action;
 use Orchard\Ui\Dashboard;
 use Orchard\Ui\DashboardView;
@@ -164,6 +165,18 @@ class DashboardTest extends TestCase
 
         $this->press(Key::ESCAPE, Key::DOWN, Key::ENTER);
         self::assertStringContainsString('Not checked, because it uses yarn.lock.', $this->render(height: 30));
+    }
+
+    public function testDetailsShowSupportStatus(): void
+    {
+        $policy = new SupportPolicy(today: '2026-12-15');
+        $this->dashboard->rows[0]->project = new Project('api', '/api', 'v12.0.0', '^8.2', true, true, $policy->laravel('v12.0.0'), $policy->php('^8.2'));
+        $this->press(Key::ENTER);
+
+        $screen = $this->render(height: 30);
+
+        self::assertStringContainsString('Laravel 12   security fixes only, until 24 Feb 2027', $screen);
+        self::assertStringContainsString('PHP 8.2      security fixes only, until 31 Dec 2026 (the lowest version composer.json allows)', $screen);
     }
 
     public function testDetails(): void

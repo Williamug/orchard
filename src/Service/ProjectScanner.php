@@ -26,6 +26,7 @@ class ProjectScanner
     public function __construct(
         private readonly LaravelDetector $detector,
         private readonly GitGuard $gitGuard,
+        private readonly SupportPolicy $support = new SupportPolicy(),
     ) {}
 
     /**
@@ -87,15 +88,19 @@ class ProjectScanner
      */
     public function inspect(string $path, string $name): Project
     {
-        $isGitRepo = $this->gitGuard->isRepo($path);
+        $isGitRepo     = $this->gitGuard->isRepo($path);
+        $laravel       = $this->detector->getLaravelVersion($path);
+        $phpConstraint = $this->detector->getPhpConstraint($path);
 
         return new Project(
             name: $name,
             path: $path,
-            laravelVersion: $this->detector->getLaravelVersion($path),
-            phpConstraint: $this->detector->getPhpConstraint($path),
+            laravelVersion: $laravel,
+            phpConstraint: $phpConstraint,
             isGitRepo: $isGitRepo,
             isGitClean: $isGitRepo && $this->gitGuard->isClean($path),
+            laravelSupport: $this->support->laravel($laravel),
+            phpSupport: $this->support->php($phpConstraint, $this->detector->getPhpPlatform($path)),
         );
     }
 

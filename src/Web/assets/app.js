@@ -61,11 +61,35 @@ const SORTS = {
   severity: (a, b) => risk(a) - risk(b),
 };
 
+/** Laravel and PHP versions without security fixes, now or soon */
+const unsupported = (project) => Object.values(project.support ?? {})
+  .filter((support) => support && (support.state === 'ended' || support.ends_soon));
+
+function supportMark(support) {
+  if (!support) return null;
+  if (support.state === 'ended') return mark('critical', 'no security fixes');
+  if (support.state === 'security' || support.ends_soon) return mark('warning', 'security fixes only');
+  return null;
+}
+
+/** The version, with a mark if it gets no fixes, or only security fixes */
+function laravelCell(project) {
+  const support = supportMark(project.support?.laravel);
+  return el('div', {}, project.laravel ?? '–', support ? el('div', { class: 'small' }, support) : null);
+}
+
+function supportFact(version, support) {
+  if (!support) return version;
+  const lowest = support.basis === 'lowest version allowed' ? ' (the lowest version composer.json allows)' : '';
+  return el('span', {}, version, el('div', { class: 'small muted' }, `${support.summary.charAt(0).toUpperCase()}${support.summary.slice(1)}${lowest}`));
+}
+
 const FILTERS = {
   all: ['All projects', () => true],
   vulnerable: ['Vulnerable', (project) => allFindings(project).length > 0],
   outdated: ['Outdated', (project) => outdated(project).length > 0],
   uncommitted: ['Uncommitted changes', (project) => project.git === 'dirty'],
+  unsupported: ['Laravel or PHP without security fixes', (project) => unsupported(project).length > 0],
   unknown: ['Could not be checked', (project) => hasError(project) || Boolean(project.outdated?.error)],
 };
 
@@ -107,9 +131,9 @@ function npmSection(project) {
   return [
     heading,
     card(npm.checking ? null : npm, npmFindings(project).length, 'No known vulnerabilities.', () => vulnerabilityTable(npmFindings(project))),
-    npmFindings(project).length
-      ? el('p', { class: 'muted small' }, 'Orchard updates Composer packages only. Fix these with "npm audit fix" in the project.')
-      : null,
+    ...(npmFindings(project).length
+      ? [el('p', { class: 'muted small' }, 'Orchard updates Composer packages only. Fix these with "npm audit fix" in the project.')]
+      : []),
   ];
 }
 
@@ -152,7 +176,7 @@ function projectRows() {
     el('td', {},
       el('a', { class: 'project', id: `project-${project.path}`, href: '#' + encodeURIComponent(project.path) }, project.name),
       el('div', { class: 'muted small' }, project.path)),
-    el('td', { class: 'nowrap version' }, project.laravel ?? '–'),
+    el('td', { class: 'nowrap version' }, laravelCell(project)),
     el('td', { class: 'nowrap' }, mark(...GIT[project.git])),
     el('td', { class: 'nowrap number' }, outdatedCell(project)),
     el('td', { class: 'nowrap number' }, severityCell(project))));
@@ -219,7 +243,11 @@ function detailView(project) {
     el('h2', {}, project.name),
     el('div', { class: 'muted small' }, project.path),
     el('dl', { class: 'facts' },
-      ...[['Laravel', project.laravel ?? '–'], ['PHP', project.php ?? '–'], ['Git', mark(...GIT[project.git])]]
+      ...[
+        ['Laravel', supportFact(project.laravel ?? '–', project.support?.laravel)],
+        ['PHP', supportFact(project.php ?? '–', project.support?.php)],
+        ['Git', mark(...GIT[project.git])],
+      ]
         .map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))),
     el('h3', {}, 'Vulnerable Composer packages'),
     card(project.vulnerabilities, findings(project).length, 'No known vulnerabilities.', () => vulnerabilityTable(findings(project))),

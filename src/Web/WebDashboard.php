@@ -125,6 +125,10 @@ class WebDashboard
                 'path'            => $row->project->path,
                 'laravel'         => $row->project->laravelVersion,
                 'php'             => $row->project->phpConstraint,
+                'support'         => [
+                    'laravel' => $row->project->laravelSupport?->toArray(),
+                    'php'     => $row->project->phpSupport?->toArray(),
+                ],
                 'git'             => $row->project->gitStatus(),
                 'outdated'        => $this->outdated($row->outdated),
                 'vulnerabilities' => $this->vulnerabilities($row->audit),

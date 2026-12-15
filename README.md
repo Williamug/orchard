@@ -77,6 +77,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 | See all projects in my browser | `orchard serve` |
 | See and update projects on one screen in the terminal | `orchard ui` |
 | List known vulnerabilities, in Composer and npm packages | `orchard audit` |
+| Find Laravel and PHP versions that no longer get security fixes | `orchard status` |
 | List outdated packages | `orchard outdated` |
 | Choose projects and update them | `orchard update` |
 | Fix only known vulnerabilities | `orchard update --security` |

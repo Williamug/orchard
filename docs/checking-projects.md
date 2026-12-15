@@ -81,12 +81,31 @@ To commit updates or open pull requests, use [`orchard update`](updating-project
 ## As plain output: `status`, `outdated` and `audit`
 
 ```bash
-orchard status      # Laravel and PHP versions, git state, Composer version
+orchard status      # Laravel and PHP versions and their support, git state, Composer version
 orchard outdated    # Outdated packages that your projects require directly
 orchard audit       # Known vulnerabilities, most severe first
 ```
 
 `outdated` and `audit` read the versions in `composer.lock`, so a project's packages don't need to be installed.
+
+### Laravel and PHP support
+
+`status` colours versions that get no security fixes red, and versions that get only security fixes yellow. Below the table, it lists the ones that get no security fixes, or will not within 90 days:
+
+```
+Laravel and PHP versions without security fixes, now or within 90 days
+  ✖ advances       Laravel 10   no security fixes since 4 Feb 2025
+  ✖                PHP 8.1      no security fixes since 31 Dec 2025
+  ⚠ signal-bridge  Laravel 12   security fixes only, until 24 Feb 2027
+```
+
+- **Laravel**: the version in `composer.lock`.
+- **PHP**: Orchard can't see what your servers run. It uses `config.platform.php` in `composer.json` if the project sets it, and otherwise the lowest version that `require.php` allows. For `^8.2`, that is 8.2.
+- **The dates** come from [endoflife.date](https://endoflife.date) and ship with Orchard, so this works offline. `orchard self-update` brings new ones. A version that is newer than Orchard's dates is shown as unknown.
+
+Both dashboards show the same: a mark under the Laravel version, the dates on each project's page, and in `serve` a filter for these projects.
+
+### Vulnerabilities
 
 `audit` checks Composer packages, and JavaScript packages with npm. It shows the five most severe problems of each, separately. Add `-v` to list all of them, with affected versions and links.
 

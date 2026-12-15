@@ -30,7 +30,8 @@
   ],
   "scripts": {
     "test": "phpunit",
-    "build": "php vendor/bin/box compile"
+    "build": "php vendor/bin/box compile",
+    "support-data": "php scripts/update-support-data.php"
   },
   "config": {
     "optimize-autoloader": true,
