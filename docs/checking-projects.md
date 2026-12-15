@@ -59,7 +59,7 @@ orchard ui
  space select  a all  / find  enter open  u update  s security  r reload  q quit
 ```
 
-`1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. If a check shows `unknown`, open the project to see why. Often its packages are not installed yet.
+`1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. If a check shows `unknown`, open the project to see why.
 
 | Key | What it does |
 | :--- | :--- |
@@ -84,11 +84,10 @@ orchard outdated    # Outdated packages that your projects require directly
 orchard audit       # Known vulnerabilities, most severe first
 ```
 
-`outdated` needs the packages of a project to be installed. If they aren't, it says so: run `composer install` in that project first.
+`outdated` and `audit` read the versions in `composer.lock`, so a project's packages don't need to be installed.
 
 `audit` shows the five most severe problems of each project. Add `-v` to list all of them, with affected versions and links.
 
-- It checks the versions in `composer.lock`, so the packages don't need to be installed.
 - Packages that Composer lists as malware are reported too.
 - Abandoned packages are mentioned, but don't count as a problem.
 - Advisories that a project ignores in its `composer.json` stay ignored.

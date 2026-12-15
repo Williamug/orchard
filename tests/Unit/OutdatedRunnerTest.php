@@ -19,7 +19,7 @@ class OutdatedRunnerTest extends TestCase
 
     public function testReturnsOutdatedPackages(): void
     {
-        $result = $this->check('echo \'{"installed": [{"name": "psr/log", "version": "1.0"}]}\'');
+        $result = $this->check('echo \'{"locked": [{"name": "psr/log", "version": "1.0"}]}\'');
 
         self::assertFalse($result->failed);
         self::assertSame([['name' => 'psr/log', 'version' => '1.0']], $result->packages);
@@ -27,10 +27,25 @@ class OutdatedRunnerTest extends TestCase
 
     public function testReturnsNothingWhenUpToDate(): void
     {
-        $result = $this->check('echo \'{"installed": []}\'');
+        $result = $this->check('echo \'{"locked": []}\'');
 
         self::assertFalse($result->failed);
         self::assertFalse($result->hasOutdated());
+    }
+
+    public function testWorksWithoutInstalledPackages(): void
+    {
+        $result = $this->check('case "$*" in *--locked*) echo \'{"locked": []}\' ;; *) echo "[]" ;; esac');
+
+        self::assertFalse($result->failed);
+    }
+
+    public function testExplainsAMissingLockFile(): void
+    {
+        $result = $this->check('echo "A valid composer.json and composer.lock files is required" >&2; exit 1', lock: false);
+
+        self::assertTrue($result->failed);
+        self::assertSame('There is no composer.lock. Run "composer update" first.', $result->errorOutput);
     }
 
     #[DataProvider('failures')]
@@ -45,7 +60,6 @@ class OutdatedRunnerTest extends TestCase
     public static function failures(): array
     {
         return [
-            'not installed'   => ['echo "No dependencies installed." >&2; echo "[]"', 'Dependencies are not installed'],
             'composer error'  => ['echo "broken lock file" >&2; exit 1', 'broken lock file'],
             'unexpected text' => ['echo "hello"', 'unexpected response'],
             'no output'       => ['exit 0', 'unexpected response'],
@@ -53,9 +67,13 @@ class OutdatedRunnerTest extends TestCase
         ];
     }
 
-    private function check(string $script, int $timeout = 0): OutdatedResult
+    private function check(string $script, int $timeout = 0, bool $lock = true): OutdatedResult
     {
         $this->fakeComposer($script);
+
+        if ($lock) {
+            file_put_contents($this->tmpDir . '/composer.lock', '{"packages": []}');
+        }
 
         return (new OutdatedRunner())->check(new Project('app', $this->tmpDir, null, null, false, false), $timeout);
     }

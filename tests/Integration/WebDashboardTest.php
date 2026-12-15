@@ -113,7 +113,7 @@ class WebDashboardTest extends TestCase
         $this->fakeComposer(<<<'SH'
             [ "$1" = audit ] \
                 && echo '{"advisories": {"acme/lib": [{"title": "<b>Flaw</b>", "severity": "high"}]}, "abandoned": {"old/pkg": null}}' \
-                || echo '{"installed": [{"name": "acme/lib", "version": "1.0", "latest": "2.0", "latest-status": "update-possible"}]}'
+                || echo '{"locked": [{"name": "acme/lib", "version": "1.0", "latest": "2.0", "latest-status": "update-possible"}]}'
             SH);
         $this->projects = [new Project('app', $this->tmpDir, 'v12.0', '^8.2', true, false)];
         $dashboard      = $this->dashboard();
