@@ -91,12 +91,15 @@ class GitGuardTest extends TestCase
         file_put_contents($tmpDir . '/app/kept.txt', 'b');
         unlink($tmpDir . '/app/gone.txt');
         file_put_contents($tmpDir . '/app/new file.txt', 'c');
+        mkdir($tmpDir . '/app/Http');
+        file_put_contents($tmpDir . '/app/Http/Controller.php', 'd');
 
         $files = $guard->uncommittedFiles($tmpDir . '/app');
         usort($files, static fn (array $a, array $b) => $a['path'] <=> $b['path']);
 
         // Paths are relative to the repository, whichever folder is asked
         self::assertSame([
+            ['path' => 'app/Http/Controller.php', 'state' => 'new'],
             ['path' => 'app/gone.txt', 'state' => 'deleted'],
             ['path' => 'app/kept.txt', 'state' => 'changed'],
             ['path' => 'app/new file.txt', 'state' => 'new'],

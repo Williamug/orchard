@@ -90,7 +90,8 @@ class GitGuard
      */
     public function uncommittedFiles(string $path): ?array
     {
-        $process = new Process(['git', 'status', '--porcelain', '-z', '--no-renames'], $path);
+        // Every new file, not only the folder it is in
+        $process = new Process(['git', 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'], $path);
         $process->run();
 
         if (!$process->isSuccessful()) {
