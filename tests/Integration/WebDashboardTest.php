@@ -10,6 +10,7 @@ use Orchard\Exception\OrchardException;
 use Orchard\Service\AuditRunner;
 use Orchard\Service\ConfigLoader;
 use Orchard\Service\LockFileComparer;
+use Orchard\Service\NpmAuditRunner;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Tests\FakesComposer;
 use Orchard\Ui\BackgroundChecks;
@@ -143,11 +144,47 @@ class WebDashboardTest extends TestCase
         self::assertSame(4, $this->data($dashboard)['remaining']);
     }
 
-    private function dashboard(): WebDashboard
+    #[RequiresOperatingSystem('Linux|Darwin')]
+    public function testNpmResultsAreIncluded(): void
+    {
+        file_put_contents($this->tmpDir . '/composer.lock', '{"packages": []}');
+        file_put_contents($this->tmpDir . '/package.json', '{}');
+        file_put_contents($this->tmpDir . '/package-lock.json', '{"packages": {"node_modules/shell-quote": {"version": "1.8.4"}}}');
+        $this->fakeComposer('[ "$1" = audit ] && echo \'{"advisories": []}\' || echo \'{"locked": []}\'');
+        file_put_contents($this->tmpDir . '/npm', "#!/bin/sh\necho '{\"vulnerabilities\": {\"shell-quote\": {\"via\": [{\"name\": \"shell-quote\", \"title\": \"Flaw\", \"severity\": \"critical\", \"url\": \"https://github.com/advisories/GHSA-x\"}]}}}'\nexit 1\n");
+        chmod($this->tmpDir . '/npm', 0755);
+
+        mkdir($this->tmpDir . '/yarn-app');
+        file_put_contents($this->tmpDir . '/yarn-app/package.json', '{}');
+        file_put_contents($this->tmpDir . '/yarn-app/yarn.lock', '');
+        mkdir($this->tmpDir . '/php-only');
+
+        $this->projects = [
+            new Project('app', $this->tmpDir, null, null, true, true),
+            new Project('yarn-app', $this->tmpDir . '/yarn-app', null, null, true, true),
+            new Project('php-only', $this->tmpDir . '/php-only', null, null, true, true),
+        ];
+        $dashboard = $this->dashboard(new NpmAuditRunner());
+
+        self::assertSame(['checking' => true, 'error' => null, 'not_checked' => null, 'findings' => []], $this->data($dashboard)['projects'][0]['npm']);
+
+        $this->finishChecks($dashboard);
+        $projects = $this->data($dashboard)['projects'];
+
+        self::assertFalse($projects[0]['npm']['checking']);
+        self::assertSame(['shell-quote', '1.8.4', 'critical', 'GHSA-x'], array_values(array_intersect_key(
+            $projects[0]['npm']['findings'][0],
+            ['package' => 0, 'version' => 0, 'severity' => 0, 'id' => 0],
+        )));
+        self::assertSame('not checked, because it uses yarn.lock. Only npm is supported.', $projects[1]['npm']['not_checked']);
+        self::assertNull($projects[2]['npm']);
+    }
+
+    private function dashboard(?NpmAuditRunner $npm = null): WebDashboard
     {
         $dashboard = new WebDashboard(
             fn () => $this->projects,
-            new BackgroundChecks(new OutdatedRunner(), new AuditRunner(new LockFileComparer()), 4, 0),
+            new BackgroundChecks(new OutdatedRunner(), new AuditRunner(new LockFileComparer()), 4, 0, $npm),
             '/sites',
             false,
         );

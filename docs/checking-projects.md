@@ -35,7 +35,7 @@ orchard serve
 
 Open the address it prints, by default `http://127.0.0.1:8484`. Use `--port` to choose another port, and `Ctrl+C` to stop.
 
-You can sort, filter and search the projects. Open one to see its vulnerabilities, with links, and its outdated packages. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
+You can sort, filter and search the projects. Open one to see its vulnerable Composer and npm packages, with links, and its outdated packages. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
 
 The page is private and read-only:
 - It cannot update or change your projects.
@@ -59,7 +59,9 @@ orchard ui
  space select  a all  / find  enter open  u update  s security  r reload  q quit
 ```
 
-`1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. If a check shows `unknown`, open the project to see why.
+`1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. Composer and npm packages are counted together; open the project to see them separately. If a check shows `unknown`, open the project to see why.
+
+Both dashboards check npm packages the way `orchard audit` does, if npm is installed. `s` updates only Composer packages: fix npm packages with `npm audit fix` in the project.
 
 | Key | What it does |
 | :--- | :--- |

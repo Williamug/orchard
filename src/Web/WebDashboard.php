@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Web;
 
 use Orchard\DTO\AuditResult;
+use Orchard\DTO\NpmAuditResult;
 use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
@@ -50,8 +51,8 @@ class WebDashboard
         $this->checkedAt = time();
 
         foreach (($this->findProjects)() as $project) {
-            $this->rows[$project->path] = new ProjectRow($project);
-            $this->checks->add($project);
+            $this->rows[$project->path]            = new ProjectRow($project);
+            $this->rows[$project->path]->checksNpm = $this->checks->add($project);
         }
 
         return count($this->rows);
@@ -65,11 +66,14 @@ class WebDashboard
     public function update(): int
     {
         foreach ($this->checks->poll() as [$project, $result]) {
-            if ($result instanceof AuditResult) {
-                $this->rows[$project->path]->audit = $result;
-            } else {
-                $this->rows[$project->path]->outdated = $result;
-            }
+            $row = $this->rows[$project->path] ?? null;
+
+            match (true) {
+                $row === null                     => null,
+                $result instanceof AuditResult    => $row->audit = $result,
+                $result instanceof NpmAuditResult => $row->npm = $result,
+                default                           => $row->outdated = $result,
+            };
         }
 
         return $this->checks->remaining();
@@ -124,6 +128,7 @@ class WebDashboard
                 'git'             => $row->project->gitStatus(),
                 'outdated'        => $this->outdated($row->outdated),
                 'vulnerabilities' => $this->vulnerabilities($row->audit),
+                'npm'             => $row->checksNpm ? $this->npm($row->npm) : null,
             ], array_values($this->rows)),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     }
@@ -152,15 +157,7 @@ class WebDashboard
     {
         return $result === null ? null : [
             'error'     => $result->error,
-            'findings'  => array_map(static fn (SecurityFinding $finding) => [
-                'package'  => $finding->package,
-                'version'  => $finding->version,
-                'severity' => $finding->severity,
-                'title'    => $finding->title,
-                'id'       => $finding->id,
-                'affected' => $finding->affectedVersions,
-                'link'     => $finding->link,
-            ], $result->findings),
+            'findings'  => $this->findings($result->findings),
             'abandoned' => array_map(
                 static fn (string $package, ?string $replacement) => ['package' => $package, 'replacement' => $replacement],
                 array_keys($result->abandoned),
@@ -168,4 +165,35 @@ class WebDashboard
             ),
         ];
     }
+
+    /**
+     * @return array<string, mixed> Only checking is true while npm is running
+     */
+    private function npm(?NpmAuditResult $result): array
+    {
+        return [
+            'checking'    => $result === null,
+            'error'       => $result?->error,
+            'not_checked' => $result?->notChecked,
+            'findings'    => $this->findings($result->findings ?? []),
+        ];
+    }
+
+    /**
+     * @param list<SecurityFinding> $findings
+     * @return list<array<string, string|null>>
+     */
+    private function findings(array $findings): array
+    {
+        return array_map(static fn (SecurityFinding $finding) => [
+            'package'  => $finding->package,
+            'version'  => $finding->version,
+            'severity' => $finding->severity,
+            'title'    => $finding->title,
+            'id'       => $finding->id,
+            'affected' => $finding->affectedVersions,
+            'link'     => $finding->link,
+        ], $findings);
+    }
+
 }

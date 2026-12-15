@@ -8,6 +8,7 @@ use Orchard\DTO\Config;
 use Orchard\Exception\OrchardException;
 use Orchard\Service\AuditRunner;
 use Orchard\Service\ConfigLoader;
+use Orchard\Service\NpmAuditRunner;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
@@ -35,6 +36,7 @@ class UiCommand extends ProjectCommand
         private readonly UpdateOrchestrator $orchestrator,
         private readonly OutdatedRunner $outdatedRunner,
         private readonly AuditRunner $auditRunner,
+        private readonly NpmAuditRunner $npmRunner,
     ) {
         parent::__construct($configLoader, $projectScanner, $reporter);
     }
@@ -60,7 +62,13 @@ class UiCommand extends ProjectCommand
         (new TerminalUi(
             new Screen($output),
             new Dashboard($projects, $config->autoBranch ? $config->updateBranch() : null, $config->checks),
-            new BackgroundChecks($this->outdatedRunner, $this->auditRunner, BackgroundChecks::DEFAULT_PARALLEL, $config->timeout),
+            new BackgroundChecks(
+                $this->outdatedRunner,
+                $this->auditRunner,
+                BackgroundChecks::DEFAULT_PARALLEL,
+                $config->timeout,
+                $this->npmRunner->isAvailable() ? $this->npmRunner : null,
+            ),
             $this->orchestrator,
             $this->projectScanner,
             $config->parallel,

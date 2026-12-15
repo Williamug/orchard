@@ -49,24 +49,27 @@ class NpmAuditRunner
      */
     public function check(Project $project, int $timeout = 0): NpmAuditResult
     {
-        $notChecked = $this->whyNotChecked($project);
+        $skipped = $this->skipped($project);
 
-        if ($notChecked !== null) {
-            return new NpmAuditResult($project, notChecked: $notChecked);
+        if ($skipped !== null) {
+            return $skipped;
         }
 
-        $process = new Process(self::COMMAND, $project->path, timeout: $timeout > 0 ? $timeout : null);
+        $process = $this->createProcess($project, $timeout);
 
         try {
             $process->run();
         } catch (ProcessTimedOutException) {
-            return new NpmAuditResult($project, error: sprintf('Timed out after %ds', $timeout));
+            return $this->read($project, $process, timedOut: true);
         }
 
-        return $this->read($project, $process->getOutput(), $process->getErrorOutput());
+        return $this->read($project, $process);
     }
 
-    private function whyNotChecked(Project $project): ?string
+    /**
+     * The result for a project that npm cannot check, or null if it can.
+     */
+    public function skipped(Project $project): ?NpmAuditResult
     {
         if (is_file($project->path . '/' . self::LOCK_FILE)) {
             return null;
@@ -74,17 +77,37 @@ class NpmAuditRunner
 
         foreach (self::OTHER_LOCK_FILES as $file) {
             if (is_file($project->path . '/' . $file)) {
-                return sprintf('not checked, because it uses %s. Only npm is supported.', $file);
+                return new NpmAuditResult($project, notChecked: sprintf('not checked, because it uses %s. Only npm is supported.', $file));
             }
         }
 
-        return sprintf('not checked, because there is no %s', self::LOCK_FILE);
+        return new NpmAuditResult($project, notChecked: sprintf('not checked, because there is no %s', self::LOCK_FILE));
+    }
+
+    /**
+     * Build the process without starting it, so the caller controls scheduling.
+     */
+    public function createProcess(Project $project, int $timeout = 0): Process
+    {
+        return new Process(self::COMMAND, $project->path, timeout: $timeout > 0 ? $timeout : null);
+    }
+
+    /**
+     * Turn a finished process into a result.
+     */
+    public function read(Project $project, Process $process, bool $timedOut = false): NpmAuditResult
+    {
+        if ($timedOut) {
+            return new NpmAuditResult($project, error: sprintf('Timed out after %ds', (int) $process->getTimeout()));
+        }
+
+        return $this->parse($project, $process->getOutput(), $process->getErrorOutput());
     }
 
     /**
      * npm exits with 1 when it finds something, so the output tells whether the check worked.
      */
-    public function read(Project $project, string $output, string $errorOutput): NpmAuditResult
+    private function parse(Project $project, string $output, string $errorOutput): NpmAuditResult
     {
         $data = json_decode($output, true);
 

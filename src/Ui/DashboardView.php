@@ -6,6 +6,7 @@ namespace Orchard\Ui;
 
 use Orchard\DTO\PackageChange;
 use Orchard\DTO\Project;
+use Orchard\DTO\SecurityFinding;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 
@@ -56,7 +57,7 @@ class DashboardView
 
     private function title(Dashboard $dashboard, int $width, int $remainingChecks): string
     {
-        $vulnerable = count(array_filter($dashboard->rows, static fn (ProjectRow $row) => $row->vulnerablePackages() !== []));
+        $vulnerable = count(array_filter($dashboard->rows, static fn (ProjectRow $row) => $row->vulnerableCount() > 0));
         $selected   = count(array_filter($dashboard->rows, static fn (ProjectRow $row) => $row->selected));
 
         return Line::format(
@@ -152,15 +153,14 @@ class DashboardView
      */
     private function vulnerableCell(ProjectRow $row): array
     {
+        // Composer and npm together: the number of packages, and the worst severity
+        $worst = $row->worstSeverity();
+
         [$text, $style] = match (true) {
-            $row->audit === null        => ['…', self::GRAY],
-            $row->audit->error !== null => ['unknown', self::GRAY],
-            $row->audit->passed()       => ['none', self::GREEN],
-            // Number of packages, and the worst severity. Findings are sorted by it.
-            default                     => [
-                sprintf('%d (%s)', count($row->vulnerablePackages()), $row->audit->findings[0]->severity),
-                self::RED,
-            ],
+            $worst !== null                                                 => [sprintf('%d (%s)', $row->vulnerableCount(), $worst), self::RED],
+            $row->audit === null || ($row->checksNpm && $row->npm === null) => ['…', self::GRAY],
+            $row->audit->error !== null || $row->npm?->error !== null       => ['unknown', self::GRAY],
+            default                                                         => ['none', self::GREEN],
         };
 
         return [Line::cell($text, self::COLUMNS['Vulnerable']), $style];
@@ -199,26 +199,20 @@ class DashboardView
             $lines = [...$lines, Line::format($width, ['  Last update', self::CYAN]), ...$this->result($row->update, $width), ''];
         }
 
-        $findings = $row->audit?->findings ?? [];
-        $lines[]  = $this->heading('Vulnerabilities', $row->audit !== null && $row->audit->error === null ? count($findings) : null, $width);
+        $lines = [...$lines, ...$this->vulnerabilities('Vulnerable Composer packages', $row->audit?->findings, $row->audit?->error, $width)];
 
-        if ($row->audit === null) {
-            $lines[] = Line::format($width, ['  Checking…', self::GRAY]);
-        } elseif ($row->audit->error !== null) {
-            array_push($lines, ...$this->paragraph($row->audit->error, $width, self::RED));
-        }
+        if ($row->checksNpm) {
+            $lines[] = '';
 
-        foreach ($findings as $finding) {
-            $lines[] = Line::format(
-                $width,
-                ['  ' . Line::cell($finding->severity, 10), self::RED],
-                [$finding->package . ' ' . $finding->version, self::BOLD],
-                ['  ' . $finding->id, self::GRAY],
-            );
-            array_push($lines, ...$this->paragraph($finding->title, $width, '', 12));
+            if ($row->npm !== null && !$row->npm->checked()) {
+                $lines[] = $this->heading('Vulnerable npm packages', null, $width);
+                array_push($lines, ...$this->paragraph(ucfirst((string) $row->npm->notChecked), $width, self::GRAY));
+            } else {
+                $lines = [...$lines, ...$this->vulnerabilities('Vulnerable npm packages', $row->npm?->findings, $row->npm?->error, $width)];
 
-            if ($finding->link !== null) {
-                array_push($lines, ...$this->paragraph($finding->link, $width, self::GRAY, 12));
+                if ($row->npm?->findings !== null && $row->npm->findings !== []) {
+                    array_push($lines, ...$this->paragraph('Orchard updates Composer packages only. Fix these with "npm audit fix" in the project.', $width, self::GRAY));
+                }
             }
         }
 
@@ -249,6 +243,37 @@ class DashboardView
 
             foreach ($row->audit->abandoned as $package => $replacement) {
                 $lines[] = Line::format($width, '  ' . $package, [$replacement ? '  use ' . $replacement : '', self::GRAY]);
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param list<SecurityFinding>|null $findings Null while being checked
+     * @return list<string>
+     */
+    private function vulnerabilities(string $title, ?array $findings, ?string $error, int $width): array
+    {
+        $lines = [$this->heading($title, $findings !== null && $error === null ? count($findings) : null, $width)];
+
+        if ($findings === null) {
+            $lines[] = Line::format($width, ['  Checking…', self::GRAY]);
+        } elseif ($error !== null) {
+            array_push($lines, ...$this->paragraph($error, $width, self::RED));
+        }
+
+        foreach ($findings ?? [] as $finding) {
+            $lines[] = Line::format(
+                $width,
+                ['  ' . Line::cell($finding->severity, 10), self::RED],
+                [$finding->package . ' ' . $finding->version, self::BOLD],
+                ['  ' . $finding->id, self::GRAY],
+            );
+            array_push($lines, ...$this->paragraph($finding->title, $width, '', 12));
+
+            if ($finding->link !== null) {
+                array_push($lines, ...$this->paragraph($finding->link, $width, self::GRAY, 12));
             }
         }
 
@@ -376,7 +401,7 @@ class DashboardView
             'DIRTY_GIT'      => 'it has uncommitted changes',
             'NOT_GIT_REPO'   => 'it is not in a git repository',
             'BRANCH_EXISTS'  => 'the update branch already exists',
-            'NOT_VULNERABLE' => 'no known vulnerabilities',
+            'NOT_VULNERABLE' => 'no known vulnerabilities in Composer packages',
             'NOT_CHECKED'    => 'it has not been checked for vulnerabilities yet',
             'AUDIT_FAILED'   => 'it could not be checked for vulnerabilities',
             default          => (string) $reason,

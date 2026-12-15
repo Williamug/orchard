@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Orchard\Ui;
 
 use Orchard\DTO\AuditResult;
+use Orchard\DTO\NpmAuditResult;
 use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\Project;
 use Orchard\DTO\RunningUpdate;
@@ -94,15 +95,19 @@ final class Dashboard
         return null;
     }
 
-    public function checked(Project $project, AuditResult|OutdatedResult $result): void
+    public function checked(Project $project, AuditResult|OutdatedResult|NpmAuditResult $result): void
     {
         $row = $this->row($project);
 
-        if ($row !== null && $result instanceof AuditResult) {
-            $row->audit = $result;
-        } elseif ($row !== null) {
-            $row->outdated = $result;
+        if ($row === null) {
+            return;
         }
+
+        match (true) {
+            $result instanceof AuditResult    => $row->audit = $result,
+            $result instanceof NpmAuditResult => $row->npm = $result,
+            default                           => $row->outdated = $result,
+        };
     }
 
     /**

@@ -49,6 +49,7 @@ class Application extends SymfonyApplication
         $orchestrator = new UpdateOrchestrator($gitGuard, $composer, $branches, $lockFiles, $worktrees);
         $reporter     = new Reporter();
         $auditRunner  = new AuditRunner($lockFiles);
+        $npmRunner    = new NpmAuditRunner();
         $outdated     = new OutdatedRunner();
         $planner      = new UpdatePlanner($lockFiles, $auditRunner);
 
@@ -57,9 +58,9 @@ class Application extends SymfonyApplication
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
             new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches, $worktrees), $worktrees),
             new OutdatedCommand($configLoader, $scanner, $reporter, $outdated),
-            new AuditCommand($configLoader, $scanner, $reporter, $auditRunner, new NpmAuditRunner()),
-            new UiCommand($configLoader, $scanner, $reporter, $orchestrator, $outdated, $auditRunner),
-            new ServeCommand($configLoader, $scanner, $reporter, $outdated, $auditRunner),
+            new AuditCommand($configLoader, $scanner, $reporter, $auditRunner, $npmRunner),
+            new UiCommand($configLoader, $scanner, $reporter, $orchestrator, $outdated, $auditRunner, $npmRunner),
+            new ServeCommand($configLoader, $scanner, $reporter, $outdated, $auditRunner, $npmRunner),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);
     }

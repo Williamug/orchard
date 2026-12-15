@@ -34,15 +34,23 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const severityMark = (severity) => mark(MARKS[severity] ?? 'critical', severity);
 
 const findings = (project) => project.vulnerabilities?.findings ?? [];
+const npmFindings = (project) => project.npm?.findings ?? [];
+// Blocklists such as malware are not a severity, and come first
+const rank = (severity) => SEVERITIES.indexOf(severity);
+/** Composer and npm together, most severe first */
+const allFindings = (project) => [...findings(project), ...npmFindings(project)]
+  .sort((a, b) => rank(a.severity) - rank(b.severity));
+const isChecking = (project) => !project.vulnerabilities || Boolean(project.npm?.checking);
+const hasError = (project) => Boolean(project.vulnerabilities?.error || project.npm?.error);
 const outdated = (project) => project.outdated?.packages ?? [];
 const packagesOf = (list) => new Set(list.map((finding) => finding.package)).size;
 
 /** Higher is worse. Projects that could not be checked come right after the vulnerable ones. */
 function risk(project) {
-  const worst = findings(project)[0];
-  if (worst) return (SEVERITIES.length - SEVERITIES.indexOf(worst.severity)) * 1000 + packagesOf(findings(project));
-  if (project.vulnerabilities?.error) return 1;
-  return project.vulnerabilities ? 0 : -1;
+  const worst = allFindings(project)[0];
+  if (worst) return (SEVERITIES.length - rank(worst.severity)) * 1000 + packagesOf(allFindings(project));
+  if (hasError(project)) return 1;
+  return isChecking(project) ? -1 : 0;
 }
 
 const SORTS = {
@@ -55,10 +63,10 @@ const SORTS = {
 
 const FILTERS = {
   all: ['All projects', () => true],
-  vulnerable: ['Vulnerable', (project) => findings(project).length > 0],
+  vulnerable: ['Vulnerable', (project) => allFindings(project).length > 0],
   outdated: ['Outdated', (project) => outdated(project).length > 0],
   uncommitted: ['Uncommitted changes', (project) => project.git === 'dirty'],
-  unknown: ['Could not be checked', (project) => Boolean(project.vulnerabilities?.error || project.outdated?.error)],
+  unknown: ['Could not be checked', (project) => hasError(project) || Boolean(project.outdated?.error)],
 };
 
 function outdatedCell(project) {
@@ -67,13 +75,42 @@ function outdatedCell(project) {
   return outdated(project).length ? String(outdated(project).length) : muted('none');
 }
 
+/** Composer and npm together. Known findings are shown even while the other check runs. */
 function severityCell(project) {
-  if (!project.vulnerabilities) return muted('checking…');
-  if (project.vulnerabilities.error) return mark('unknown', 'unknown');
-  if (!findings(project).length) return mark('good', 'none known');
-  const worst = severityMark(findings(project)[0].severity);
-  worst.append(`, ${plural(packagesOf(findings(project)), 'package')}`);
-  return worst;
+  const all = allFindings(project);
+  if (all.length) {
+    const worst = severityMark(all[0].severity);
+    worst.append(`, ${plural(packagesOf(all), 'package')}`);
+    return worst;
+  }
+  if (isChecking(project)) return muted('checking…');
+  if (hasError(project)) return mark('unknown', 'unknown');
+  return mark('good', 'none known');
+}
+
+function vulnerabilityTable(list) {
+  return table(['Severity', 'Package', 'Problem'], list.map((finding) => [
+    severityMark(finding.severity),
+    el('div', {}, finding.package, el('div', { class: 'muted small version' }, finding.version ?? '')),
+    advisory(finding),
+  ]));
+}
+
+function npmSection(project) {
+  const npm = project.npm;
+  if (!npm) return [];
+  const heading = el('h3', {}, 'Vulnerable npm packages');
+  if (npm.not_checked) {
+    const text = npm.not_checked.charAt(0).toUpperCase() + npm.not_checked.slice(1);
+    return [heading, el('div', { class: 'card' }, el('p', { class: 'empty' }, text))];
+  }
+  return [
+    heading,
+    card(npm.checking ? null : npm, npmFindings(project).length, 'No known vulnerabilities.', () => vulnerabilityTable(npmFindings(project))),
+    npmFindings(project).length
+      ? el('p', { class: 'muted small' }, 'Orchard updates Composer packages only. Fix these with "npm audit fix" in the project.')
+      : null,
+  ];
 }
 
 function tiles() {
@@ -184,14 +221,9 @@ function detailView(project) {
     el('dl', { class: 'facts' },
       ...[['Laravel', project.laravel ?? '–'], ['PHP', project.php ?? '–'], ['Git', mark(...GIT[project.git])]]
         .map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))),
-    el('h3', {}, 'Vulnerabilities'),
-    card(project.vulnerabilities, findings(project).length, 'No known vulnerabilities.', () => table(
-      ['Severity', 'Package', 'Problem'],
-      findings(project).map((finding) => [
-        severityMark(finding.severity),
-        el('div', {}, finding.package, el('div', { class: 'muted small version' }, finding.version ?? '')),
-        advisory(finding),
-      ]))),
+    el('h3', {}, 'Vulnerable Composer packages'),
+    card(project.vulnerabilities, findings(project).length, 'No known vulnerabilities.', () => vulnerabilityTable(findings(project))),
+    ...npmSection(project),
     el('h3', {}, 'Outdated packages'),
     card(project.outdated, outdated(project).length, 'Everything is up to date.', () => table(
       ['Package', 'Installed', 'Latest', ''],

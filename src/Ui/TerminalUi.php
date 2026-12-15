@@ -38,7 +38,7 @@ class TerminalUi implements UpdateListener
 
         try {
             foreach ($this->dashboard->rows as $row) {
-                $this->checks->add($row->project);
+                $row->checksNpm = $this->checks->add($row->project);
             }
 
             while (true) {
@@ -178,9 +178,10 @@ class TerminalUi implements UpdateListener
 
             if ($row !== null) {
                 $row->project  = $this->scanner->inspect($project->path, $project->name);
-                $row->audit    = null;
-                $row->outdated = null;
-                $this->checks->add($row->project);
+                $row->audit     = null;
+                $row->npm       = null;
+                $row->outdated  = null;
+                $row->checksNpm = $this->checks->add($row->project);
             }
         }
     }
