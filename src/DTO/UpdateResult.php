@@ -34,7 +34,17 @@ final readonly class UpdateResult
         public array $otherFiles = [],
         /** Branch that a pull request is meant for, as named on the remote */
         public ?string $base = null,
+        /** Where the update ran, if not in the project folder */
+        public ?string $workingCopy = null,
     ) {}
+
+    /**
+     * The directory where the update ran.
+     */
+    public function path(): string
+    {
+        return $this->workingCopy ?? $this->project->path;
+    }
 
     /**
      * Copy the result with some properties replaced.

@@ -45,7 +45,7 @@ class GitBranchManager
         }
 
         if ($base !== null) {
-            $this->git($path, 'config', sprintf(self::BASE_SETTING, $branch), $base);
+            $this->rememberBase($path, $branch, $base);
         }
     }
 
@@ -68,23 +68,45 @@ class GitBranchManager
     }
 
     /**
-     * Find the branch that an update branch should be merged into.
-     *
-     * A pull request contains every commit that its base lacks on the remote. Without
-     * this check, it could publish local commits that have nothing to do with the update.
-     *
-     * @return array{name: string, remote: string, remoteName: string}|null
-     *     Null if it is unknown, is not on a remote or has commits that were not pushed
+     * Remember which branch an update branch is meant for. Also marks it as made by Orchard.
      */
-    public function getPushedBase(string $path, string $updateBranch): ?array
+    public function rememberBase(string $path, string $branch, string $base): void
     {
-        $current = $this->getCurrentBranch($path);
-        $base    = $current === $updateBranch
-            ? $this->git($path, 'config', '--get', sprintf(self::BASE_SETTING, $updateBranch))
-            : $current;
+        $this->git($path, 'config', sprintf(self::BASE_SETTING, $branch), $base);
+    }
+
+    /**
+     * Whether Orchard created this branch, so that an earlier run can be continued on it.
+     */
+    public function isOwnBranch(string $path, string $branch): bool
+    {
+        return ($this->git($path, 'config', '--get', sprintf(self::BASE_SETTING, $branch)) ?? '') !== '';
+    }
+
+    /**
+     * Find the branch that a pull request should be merged into: $target, or else the one that is checked out.
+     *
+     * The update starts from its state on the remote, so uncommitted changes and commits
+     * that were not pushed don't matter, and are never published.
+     *
+     * @param string|null $target Branch on the remote of the checked out branch, or on "origin"
+     * @return array{name: string, remote: string, remoteName: string}|null
+     *     Null if no branch is checked out, or if it is not on a remote
+     */
+    public function getRemoteBase(string $path, ?string $target = null): ?array
+    {
+        if ($target !== null) {
+            $current = $this->getRemoteBase($path);
+            $remotes = explode("\n", $this->git($path, 'remote') ?? '');
+            $remote  = $current['remote'] ?? (in_array('origin', $remotes, true) ? 'origin' : null);
+
+            return $remote === null ? null : ['name' => $target, 'remote' => $remote, 'remoteName' => $target];
+        }
+
+        $base = $this->getCurrentBranch($path);
 
         // "HEAD" means that no branch is checked out
-        if ($base === null || $base === '' || $base === 'HEAD') {
+        if ($base === null || $base === 'HEAD') {
             return null;
         }
 
@@ -92,23 +114,11 @@ class GitBranchManager
         $remoteName = $this->git($path, 'config', '--get', "branch.$base.merge");
 
         // A branch can also track another local branch, shown as remote "."
-        if ($remote === null || $remote === '.' || $remoteName === null) {
+        if ($remote === null || $remote === '' || $remote === '.' || $remoteName === null || $remoteName === '') {
             return null;
         }
 
-        return $this->git($path, 'rev-list', '--count', "$base@{upstream}..$base") === '0'
-            ? ['name' => $base, 'remote' => $remote, 'remoteName' => preg_replace('~^refs/heads/~', '', $remoteName)]
-            : null;
-    }
-
-    /**
-     * Return to the base branch, and optionally delete the update branch if it has no commits of its own.
-     */
-    public function leave(string $path, string $updateBranch, string $base, bool $delete): void
-    {
-        if ($this->git($path, 'checkout', $base, '--') !== null && $delete) {
-            $this->git($path, 'branch', '--delete', $updateBranch);
-        }
+        return ['name' => $base, 'remote' => $remote, 'remoteName' => preg_replace('~^refs/heads/~', '', $remoteName)];
     }
 
     /**
