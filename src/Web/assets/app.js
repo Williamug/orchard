@@ -9,6 +9,8 @@ const GIT = {
 };
 
 let data = null;
+// Paths of projects whose uncommitted files are shown, kept when the page is drawn again
+const openFiles = new Set();
 let lastText = '';
 let timer = 0;
 let refreshing = false;
@@ -53,10 +55,57 @@ function risk(project) {
   return isChecking(project) ? -1 : 0;
 }
 
+const DAY = 86400000;
+
+/** Such as "3 months ago", or null without a date */
+function since(date) {
+  if (!date) return null;
+  const days = Math.max(0, Math.floor((Date.now() - new Date(date)) / DAY));
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  if (days < 730) return `${Math.floor(days / 30)} months ago`;
+  return `${Math.floor(days / 365)} years ago`;
+}
+
+/** The relative date, with the exact one on hover */
+function dateCell(date, empty = '–') {
+  return date ? el('time', { datetime: date, title: new Date(date).toLocaleString() }, since(date)) : muted(empty);
+}
+
+const STATES = { changed: 'changed', new: 'new', deleted: 'deleted', conflict: 'conflict' };
+
+function fileList(files) {
+  return el('ul', { class: 'files' }, ...files.map((file) => el('li', {},
+    el('span', { class: `state state-${STATES[file.state] ?? 'changed'}` }, file.state), file.path)));
+}
+
+/** Uncommitted changes open a list of their files, in a row below the project */
+function gitCell(project) {
+  const files = project.uncommitted ?? [];
+  if (project.git !== 'dirty' || !files.length) return mark(...GIT[project.git]);
+
+  const open = openFiles.has(project.path);
+  return el('button', {
+    type: 'button',
+    class: 'files-toggle',
+    'aria-expanded': String(open),
+    'aria-controls': `files-${project.path}`,
+    title: open ? 'Hide the files' : 'Show the files',
+    onclick: () => {
+      if (open) openFiles.delete(project.path); else openFiles.add(project.path);
+      render();
+    },
+  }, mark('warning', `uncommitted changes (${files.length})`));
+}
+
 const SORTS = {
   name: (a, b) => a.name.localeCompare(b.name),
   laravel: (a, b) => (a.laravel ?? '').localeCompare(b.laravel ?? '', undefined, { numeric: true }),
-  git: (a, b) => a.git.localeCompare(b.git),
+  git: (a, b) => a.git.localeCompare(b.git) || (a.uncommitted?.length ?? 0) - (b.uncommitted?.length ?? 0),
+  // Never updated counts as the oldest
+  updated: (a, b) => (a.updated ? Date.parse(a.updated) : 0) - (b.updated ? Date.parse(b.updated) : 0),
   outdated: (a, b) => outdated(a).length - outdated(b).length,
   severity: (a, b) => risk(a) - risk(b),
 };
@@ -169,17 +218,22 @@ function projectRows() {
     .sort((a, b) => direction * SORTS[view.sort](a, b) || SORTS.name(a, b));
 
   if (!projects.length) {
-    return [el('tr', {}, el('td', { colspan: 5, class: 'muted' }, 'No project matches.'))];
+    return [el('tr', {}, el('td', { colspan: 6, class: 'muted' }, 'No project matches.'))];
   }
 
-  return projects.map((project) => el('tr', {},
+  return projects.flatMap((project) => [el('tr', {},
     el('td', {},
       el('a', { class: 'project', id: `project-${project.path}`, href: '#' + encodeURIComponent(project.path) }, project.name),
       el('div', { class: 'muted small' }, project.path)),
     el('td', { class: 'nowrap version' }, laravelCell(project)),
-    el('td', { class: 'nowrap' }, mark(...GIT[project.git])),
+    el('td', { class: 'git' }, gitCell(project)),
+    el('td', { class: 'nowrap' }, dateCell(project.updated, 'never')),
     el('td', { class: 'nowrap number' }, outdatedCell(project)),
-    el('td', { class: 'nowrap number' }, severityCell(project))));
+    el('td', { class: 'nowrap number' }, severityCell(project))),
+  ...(openFiles.has(project.path) && project.uncommitted?.length ? [
+    el('tr', { class: 'files-row', id: `files-${project.path}` },
+      el('td', { colspan: 6 }, fileList(project.uncommitted))),
+  ] : [])]);
 }
 
 function nothingFound() {
@@ -210,7 +264,7 @@ function listView() {
     el('div', { class: 'card' }, el('table', {},
       el('thead', {}, el('tr', {},
         sortHeader('name', 'Project'), sortHeader('laravel', 'Laravel'), sortHeader('git', 'Git'),
-        sortHeader('outdated', 'Outdated packages'), sortHeader('severity', 'Vulnerabilities'))),
+        sortHeader('updated', 'Packages updated'), sortHeader('outdated', 'Outdated packages'), sortHeader('severity', 'Vulnerabilities'))),
       body)),
   ];
 }
@@ -246,9 +300,17 @@ function detailView(project) {
       ...[
         ['Laravel', supportFact(project.laravel ?? '–', project.support?.laravel)],
         ['PHP', supportFact(project.php ?? '–', project.support?.php)],
-        ['Git', mark(...GIT[project.git])],
+        ['Git', project.git === 'dirty' && project.uncommitted?.length
+          ? mark('warning', `uncommitted changes (${project.uncommitted.length})`)
+          : mark(...GIT[project.git])],
+        ['Last commit', dateCell(project.last_commit)],
+        ['Packages updated', dateCell(project.updated, 'never')],
       ]
         .map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))),
+    ...((project.uncommitted ?? []).length ? [
+      el('h3', {}, `Uncommitted files (${project.uncommitted.length})`),
+      el('div', { class: 'card' }, fileList(project.uncommitted)),
+    ] : []),
     el('h3', {}, 'Vulnerable Composer packages'),
     card(project.vulnerabilities, findings(project).length, 'No known vulnerabilities.', () => vulnerabilityTable(findings(project))),
     ...npmSection(project),

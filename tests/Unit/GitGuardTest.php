@@ -72,6 +72,43 @@ class GitGuardTest extends TestCase
         $this->removeDir($tmpDir);
     }
 
+    public function testUncommittedFilesAndCommitDates(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/orchard_activity_' . uniqid();
+        mkdir($tmpDir . '/app', 0755, true);
+        $git = static fn (string ...$arguments) => (new Process(['git', '-c', 'user.name=Orchard', '-c', 'user.email=test@orchard.dev', ...$arguments], $tmpDir, ['GIT_COMMITTER_DATE' => '2026-01-02T03:04:05+03:00']))->mustRun();
+
+        $guard = new GitGuard();
+        $git('init');
+        self::assertNull($guard->lastCommitDate($tmpDir));
+
+        file_put_contents($tmpDir . '/app/composer.lock', '{}');
+        file_put_contents($tmpDir . '/app/kept.txt', 'a');
+        file_put_contents($tmpDir . '/app/gone.txt', 'a');
+        $git('add', '.');
+        $git('commit', '-m', 'Initial');
+
+        file_put_contents($tmpDir . '/app/kept.txt', 'b');
+        unlink($tmpDir . '/app/gone.txt');
+        file_put_contents($tmpDir . '/app/new file.txt', 'c');
+
+        $files = $guard->uncommittedFiles($tmpDir . '/app');
+        usort($files, static fn (array $a, array $b) => $a['path'] <=> $b['path']);
+
+        // Paths are relative to the repository, whichever folder is asked
+        self::assertSame([
+            ['path' => 'app/gone.txt', 'state' => 'deleted'],
+            ['path' => 'app/kept.txt', 'state' => 'changed'],
+            ['path' => 'app/new file.txt', 'state' => 'new'],
+        ], $files);
+        self::assertSame('2026-01-02T03:04:05+03:00', $guard->lastCommitDate($tmpDir . '/app'));
+        self::assertSame('2026-01-02T03:04:05+03:00', $guard->lastCommitDate($tmpDir . '/app', ['composer.lock', 'package-lock.json']));
+        self::assertNull($guard->lastCommitDate($tmpDir . '/app', ['package-lock.json']));
+        self::assertNull($guard->uncommittedFiles(sys_get_temp_dir()));
+
+        $this->removeDir($tmpDir);
+    }
+
     public function testGetRootFindsContainingRepository(): void
     {
         $tmpDir = sys_get_temp_dir() . '/orchard_root_' . uniqid();

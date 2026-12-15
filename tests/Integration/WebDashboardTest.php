@@ -128,6 +128,7 @@ class WebDashboardTest extends TestCase
 
         $project = $this->data($dashboard)['projects'][0];
         self::assertSame(['app', 'dirty'], [$project['name'], $project['git']]);
+        self::assertSame(['last_commit' => null, 'updated' => null, 'uncommitted' => null], array_intersect_key($project, array_flip(['last_commit', 'updated', 'uncommitted'])));
         self::assertSame('high', $project['vulnerabilities']['findings'][0]['severity']);
         self::assertSame('1.0', $project['vulnerabilities']['findings'][0]['version']);
         self::assertSame([['package' => 'old/pkg', 'replacement' => null]], $project['vulnerabilities']['abandoned']);

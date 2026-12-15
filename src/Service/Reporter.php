@@ -280,7 +280,7 @@ class Reporter
         }
 
         $table = new Table($output);
-        $table->setHeaders(['Project', 'Laravel', 'PHP', 'Git', 'Composer', 'Path']);
+        $table->setHeaders(['Project', 'Laravel', 'PHP', 'Git', 'Packages updated', 'Composer', 'Path']);
 
         foreach ($results as $result) {
             $p = $result->project;
@@ -288,7 +288,7 @@ class Reporter
             $git = match (true) {
                 !$p->isGitRepo  => '<comment>no repo</comment>',
                 $p->isGitClean  => '<info>clean</info>',
-                default         => '<error>dirty</error>',
+                default         => sprintf('<error>dirty</error>%s', $p->uncommittedFiles !== null ? sprintf(' (%d)', count($p->uncommittedFiles)) : ''),
             };
 
             $table->addRow([
@@ -296,6 +296,7 @@ class Reporter
                 $this->supported($p->laravelVersion, $p->laravelSupport),
                 $this->supported($p->phpConstraint, $p->phpSupport),
                 $git,
+                RelativeTime::since($p->packagesUpdated) ?? '<fg=gray>–</>',
                 $result->composerVersion ?? '<comment>unknown</comment>',
                 $p->path,
             ]);
@@ -303,6 +304,18 @@ class Reporter
 
         $table->render();
         $this->renderSupportWarnings($output, array_map(static fn (StatusResult $result) => $result->project, $results));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function activityJson(Project $project): array
+    {
+        return [
+            'last_commit'       => $project->lastCommit,
+            'packages_updated'  => $project->packagesUpdated,
+            'uncommitted_files' => $project->uncommittedFiles,
+        ];
     }
 
     /**
@@ -387,6 +400,7 @@ class Reporter
             'laravel_support' => $r->project->laravelSupport?->toArray(),
             'php_support'     => $r->project->phpSupport?->toArray(),
             'git_status'      => $r->project->gitStatus(),
+            ...$this->activityJson($r->project),
             'composer'        => $r->composerVersion,
         ], $results);
 
@@ -439,6 +453,7 @@ class Reporter
             'laravel_version' => $p->laravelVersion,
             'php_constraint'  => $p->phpConstraint,
             'git_status'      => $p->gitStatus(),
+            ...$this->activityJson($p),
         ], $projects);
 
         $output->writeln(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));

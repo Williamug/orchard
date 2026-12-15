@@ -194,6 +194,26 @@ class ReporterTest extends TestCase
         self::assertSame(SupportPolicy::LOWEST, $json['php_support']['basis']);
     }
 
+    public function testStatusShowsUncommittedFilesAndWhenPackagesWereUpdated(): void
+    {
+        $project = new Project('app', '/tmp/app', 'v13.0.0', '^8.3', true, false,
+            lastCommit: '2026-12-01T10:00:00+00:00',
+            packagesUpdated: date('c', time() - 3 * 86400),
+            uncommittedFiles: [['path' => 'a.php', 'state' => 'changed'], ['path' => 'b.php', 'state' => 'new']],
+        );
+
+        $output = new BufferedOutput();
+        (new Reporter())->renderStatusHuman($output, [new StatusResult($project, '2.8')]);
+        self::assertMatchesRegularExpression('~\| dirty \(2\) +\| 3 days ago +\|~', $output->fetch());
+
+        $output = new BufferedOutput();
+        (new Reporter())->renderStatusJson($output, [new StatusResult($project, '2.8')]);
+        $json = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR)[0];
+
+        self::assertSame('2026-12-01T10:00:00+00:00', $json['last_commit']);
+        self::assertSame(['path' => 'b.php', 'state' => 'new'], $json['uncommitted_files'][1]);
+    }
+
     public function testStatusWithoutProblemsHasNoList(): void
     {
         $output = new BufferedOutput();

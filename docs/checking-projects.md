@@ -35,7 +35,10 @@ orchard serve
 
 Open the address it prints, by default `http://127.0.0.1:8484`. Use `--port` to choose another port, and `Ctrl+C` to stop.
 
-You can sort, filter and search the projects. Open one to see its vulnerable Composer and npm packages, with links, and its outdated packages. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
+You can sort, filter and search the projects. Open one to see its vulnerable Composer and npm packages, with links, and its outdated packages.
+
+- **Packages updated** is when `composer.lock` or `package-lock.json` was last committed. Sort by it to find the projects that have waited longest.
+- **Uncommitted changes (5)** shows how many files have changed since the last commit. Click it to list them: their names and whether they changed, are new or were deleted, but not their content. Each project's page lists them too, with the date of the last commit. Results appear as the checks finish. **Check again** looks for new projects and repeats all checks.
 
 The page is private and read-only:
 - It cannot update or change your projects.
@@ -51,13 +54,15 @@ orchard ui
 ```
  🍃 Orchard  5 project(s)  1 vulnerable  1 selected
 
-     Project  Laravel    Git     Outdated  Vulnerable
-   ◻ api      v12.1.0    clean   2         none
- › ◼ blog     v12.1.0    clean   …         …
-   ◻ shop     v12.1.0    clean   2         1 (critical)
+     Project  Laravel    Git        Outdated  Vulnerable
+   ◻ api      v12.1.0    clean      2         none
+ › ◼ blog     v12.1.0    dirty (3)  …         …
+   ◻ shop     v12.1.0    clean      2         1 (critical)
 
  space select  a all  / find  enter open  u update  s security  r reload  q quit
 ```
+
+`dirty (3)` means three files have uncommitted changes. Open the project to see which, and when its last commit and package update were.
 
 `1 (critical)` means that one package is vulnerable, and that the most severe problem is rated critical. Composer and npm packages are counted together; open the project to see them separately. If a check shows `unknown`, open the project to see why.
 
@@ -81,7 +86,7 @@ To commit updates or open pull requests, use [`orchard update`](updating-project
 ## As plain output: `status`, `outdated` and `audit`
 
 ```bash
-orchard status      # Laravel and PHP versions and their support, git state, Composer version
+orchard status      # Laravel and PHP versions and their support, git state, when packages were updated
 orchard outdated    # Outdated packages that your projects require directly
 orchard audit       # Known vulnerabilities, most severe first
 ```

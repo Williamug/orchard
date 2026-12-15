@@ -13,6 +13,7 @@ use Orchard\Service\SupportPolicy;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 use Orchard\Service\NpmUpdater;
+use Orchard\Service\RelativeTime;
 
 /**
  * Turns the state into the lines of a screen.
@@ -30,7 +31,10 @@ class DashboardView
     private const BOLD   = 'options=bold';
 
     // Widths of the columns after the name
-    private const COLUMNS = ['Laravel' => 11, 'Git' => 8, 'Outdated' => 10, 'Vulnerable' => 16];
+    private const COLUMNS = ['Laravel' => 11, 'Git' => 11, 'Outdated' => 10, 'Vulnerable' => 16];
+
+    // Uncommitted files listed on a project's page
+    private const MAX_FILES = 20;
 
     /**
      * @return list<string> One line per row, with formatting tags
@@ -143,7 +147,7 @@ class DashboardView
     {
         [$text, $style] = match (true) {
             !$project->isGitRepo  => ['no git', self::RED],
-            !$project->isGitClean => ['dirty', self::YELLOW],
+            !$project->isGitClean => ['dirty' . ($project->uncommittedFiles !== null ? sprintf(' (%d)', count($project->uncommittedFiles)) : ''), self::YELLOW],
             default               => ['clean', self::GREEN],
         };
 
@@ -221,7 +225,31 @@ class DashboardView
             }
         }
 
+        if ($project->lastCommit !== null) {
+            $lines[] = Line::format(
+                $width,
+                ['  Last commit ', self::GRAY],
+                (string) RelativeTime::since($project->lastCommit),
+                ['   Packages updated ', self::GRAY],
+                RelativeTime::since($project->packagesUpdated) ?? 'never',
+            );
+        }
+
         $lines[] = '';
+
+        if (($project->uncommittedFiles ?? []) !== []) {
+            $lines[] = $this->heading('Uncommitted files', count($project->uncommittedFiles), $width);
+
+            foreach (array_slice($project->uncommittedFiles, 0, self::MAX_FILES) as $file) {
+                $lines[] = Line::format($width, ['  ' . Line::cell($file['state'], 10), self::YELLOW], $file['path']);
+            }
+
+            if (count($project->uncommittedFiles) > self::MAX_FILES) {
+                $lines[] = Line::format($width, [sprintf('  and %d more', count($project->uncommittedFiles) - self::MAX_FILES), self::GRAY]);
+            }
+
+            $lines[] = '';
+        }
 
         if ($row->update !== null) {
             $lines = [...$lines, Line::format($width, ['  Last update', self::CYAN]), ...$this->result($row->update, $width), ''];

@@ -15,6 +15,12 @@ final readonly class Project
         public bool $isGitClean,
         public ?SupportStatus $laravelSupport = null,
         public ?SupportStatus $phpSupport = null,
+        /** ISO 8601 date of the last commit in the project */
+        public ?string $lastCommit = null,
+        /** ISO 8601 date of the last commit that changed composer.lock or package-lock.json */
+        public ?string $packagesUpdated = null,
+        /** @var list<array{path: string, state: string}>|null Uncommitted files of the repository, null if not known */
+        public ?array $uncommittedFiles = null,
     ) {}
 
     /**
