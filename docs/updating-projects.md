@@ -1,6 +1,6 @@
 # Updating your projects
 
-[← Back to the overview](../README.md)
+[Orchard](../README.md) › [Documentation](README.md) › Updating your projects
 
 - [The guided update](#the-guided-update)
 - [Choosing what to update](#choosing-what-to-update)
@@ -170,3 +170,7 @@ Orchard shows the error and continues with the other projects. The failed projec
 | `Not on the remote` | The project is not on the branch that the pull request is for. Push it first |
 | `AUDIT_FAILED` | `--security` could not check the project |
 | `Commit failed`, `Push failed`, `Pull request failed` | The update worked, but could not be published |
+
+---
+
+[← Checking your projects](checking-projects.md) · [All documentation](README.md) · [Configuration →](configuration.md)

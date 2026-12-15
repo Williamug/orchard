@@ -1,6 +1,6 @@
 # Configuration
 
-[← Back to the overview](../README.md)
+[Orchard](../README.md) › [Documentation](README.md) › Configuration
 
 Orchard works without configuration. To save typing, put your defaults in a file named `.orchard.json` in your home directory. Most people only need this:
 
@@ -9,6 +9,9 @@ Orchard works without configuration. To save typing, put your defaults in a file
   "base_path": "~/sites"
 }
 ```
+
+- [All settings](#all-settings)
+- [Mistakes in the file](#mistakes-in-the-file)
 
 ## All settings
 
@@ -43,3 +46,7 @@ Options on the command line win over the file. They replace lists rather than ad
 ## Mistakes in the file
 
 Orchard stops with an error if the file is not valid JSON, has an unknown setting or a wrong value, or if `base_path` does not exist. A setting that is silently ignored could otherwise lead to updating the wrong projects.
+
+---
+
+[← Updating your projects](updating-projects.md) · [All documentation](README.md) · [Automation →](automation.md)

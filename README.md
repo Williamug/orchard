@@ -8,21 +8,43 @@
 
 **Keep all your Laravel projects up to date and secure, from one place.**
 
+**[Install](docs/installation.md)** · **[Check projects](docs/checking-projects.md)** · **[Update projects](docs/updating-projects.md)** · **[Configure](docs/configuration.md)** · **[Automate](docs/automation.md)** · **[All docs](docs/README.md)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img src="docs/images/dashboard-light.png" alt="The Orchard dashboard: eight example projects with their Laravel version and its support, git state, when their packages were last updated, and their outdated and vulnerable packages">
+</picture>
+
+## Why Orchard?
+
 If you look after more than a few Laravel projects, you know the routine: open each one, check what is outdated, look for vulnerabilities, run `composer update`, run the tests, commit, and move on to the next. It takes hours, so it gets postponed, and old packages with known security holes stay in production.
 
 Orchard does this for all your projects at once:
 
-- **See where you stand.** Which projects are outdated, and which have known vulnerabilities?
-- **Update them together.** All packages, a single one, or only the vulnerable ones.
+- **See where you stand.** Which projects have known vulnerabilities, in Composer or npm packages? Which run a Laravel or PHP version that no longer gets security fixes? Which haven't been updated for months?
+- **Update them together.** All packages, a single one, or only the vulnerable ones, for Composer, npm or both.
 - **Know what broke.** Run each project's tests after its update.
 - **Stay in control.** Your unfinished work is never touched, and nothing is committed or pushed unless you ask for it.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-  <img src="docs/images/dashboard-light.png" alt="The Orchard dashboard: a table of example projects with their Laravel version, git state, outdated packages and vulnerabilities">
-</picture>
-
 Orchard is a command-line tool. It needs nothing installed in your projects, and runs on Linux, macOS and Windows.
+
+## Features
+
+### Every project at a glance
+
+`orchard serve` opens a dashboard in your browser. Sort by the most severe vulnerability or by the oldest update, filter, search, and click a project's uncommitted changes to see which files they are. Each project has its own page with every advisory, linked:
+
+<img src="docs/images/project-page.png" alt="The page of the example project billing-api: Laravel 11 without security fixes, two uncommitted files, and its vulnerable Composer packages with links to each advisory">
+
+### The same in your terminal, with updates
+
+`orchard ui` shows your projects on one screen. Select some, press `u` to update them or `s` to fix only known vulnerabilities, and review the plan before anything runs:
+
+<img src="docs/images/terminal-update.png" alt="The update preview in orchard ui: five example projects with the packages that will be updated, and three skipped because they have uncommitted changes">
+
+### Updates you can merge
+
+`orchard update` updates many projects in parallel, runs your checks, such as `php artisan test`, and can open a pull request for each project that passes, even while you are in the middle of other work. See [Updating your projects](docs/updating-projects.md).
 
 ## Quick start
 
@@ -36,7 +58,7 @@ chmod +x orchard.phar
 sudo mv orchard.phar /usr/local/bin/orchard
 ```
 
-On Windows, or to install from source, see [Installation](docs/installation.md).
+On Windows, with Composer, or from source, see [Installation](docs/installation.md).
 
 ### 2. Tell Orchard where your projects are
 
@@ -110,8 +132,8 @@ orchard update --security --check="php artisan test" --pull-request
 
 | Guide | What it covers |
 | :--- | :--- |
-| [Installation](docs/installation.md) | All systems, installing from source, updating Orchard |
-| [Checking your projects](docs/checking-projects.md) | `scan`, `status`, `outdated`, `audit`, and the two dashboards `serve` and `ui` |
+| [Installation](docs/installation.md) | All systems, Composer, installing from source, updating Orchard |
+| [Checking your projects](docs/checking-projects.md) | The dashboards `serve` and `ui`, and `scan`, `status`, `outdated` and `audit` |
 | [Updating your projects](docs/updating-projects.md) | Choosing what to update, checks, commits, pull requests, and what to do when a project is skipped or fails |
 | [Configuration](docs/configuration.md) | Every setting in `~/.orchard.json` |
 | [Automation](docs/automation.md) | Scripts and CI, JSON output, exit codes |
