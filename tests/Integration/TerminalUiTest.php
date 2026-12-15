@@ -41,7 +41,7 @@ class TerminalUiTest extends TestCase
             audit) grep -q '"1.0"' composer.lock \
                 && echo '{"advisories": {"acme/lib": [{"title": "Flaw", "severity": "high"}]}}' \
                 || echo '{"advisories": []}' ;;
-            outdated) echo '{"installed": []}' ;;
+            outdated) echo '{"locked": []}' ;;
             update) echo "$*" >> ../../calls; [ -f slow ] && exec sleep 20
                 sed 's/"1.0"/"2.0"/' composer.lock > new && mv new composer.lock ;;
         esac

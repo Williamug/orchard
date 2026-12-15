@@ -11,8 +11,10 @@ use Symfony\Component\Process\Process;
 
 class OutdatedRunner
 {
+    // The lock file is enough, so projects don't need their dependencies installed.
+    // It is also what the project actually uses, even if vendor holds other versions.
     private const COMPOSER_COMMAND = [
-        'composer', 'outdated', '--direct', '--format=json', '--no-interaction',
+        'composer', 'outdated', '--direct', '--locked', '--format=json', '--no-interaction',
     ];
 
     /**
@@ -56,14 +58,14 @@ class OutdatedRunner
 
         $data = json_decode($process->getOutput(), true);
 
-        // The "installed" key is present even when nothing is outdated
-        if (isset($data['installed'])) {
-            return OutdatedResult::success($projectName, $projectPath, $data['installed']);
+        // The "locked" key is present even when nothing is outdated
+        if (is_array($data) && isset($data['locked']) && is_array($data['locked'])) {
+            return OutdatedResult::success($projectName, $projectPath, $data['locked']);
         }
 
-        // Composer answers with an empty list, and no error, when nothing is installed
-        if ($data === [] && $process->isSuccessful()) {
-            return OutdatedResult::failed($projectName, $projectPath, 'Dependencies are not installed. Run "composer install" first.');
+        // Composer's own message ends with a long list of its options
+        if (!is_file($projectPath . DIRECTORY_SEPARATOR . 'composer.lock')) {
+            return OutdatedResult::failed($projectName, $projectPath, 'There is no composer.lock. Run "composer update" first.');
         }
 
         return OutdatedResult::failed(
