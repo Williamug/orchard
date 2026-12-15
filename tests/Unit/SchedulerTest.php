@@ -47,8 +47,10 @@ class SchedulerTest extends TestCase
         self::assertStringContainsString("<key>Hour</key>\n        <integer>9</integer>", $plist);
         self::assertStringContainsString("<key>PATH</key>\n        <string>/usr/local/bin:/usr/bin</string>", $plist);
         self::assertStringContainsString($this->home . '/.orchard/check.log', $plist);
-        self::assertSame(['launchctl', 'bootout'], array_slice($this->calls[0][0], 0, 2));
-        self::assertSame(['launchctl', 'bootstrap'], array_slice($this->calls[1][0], 0, 2));
+        // Without the posix extension, the user id comes from "id -u" first
+        $launchctl = array_values(array_filter($this->calls, static fn (array $call) => $call[0][0] === 'launchctl'));
+        self::assertSame(['launchctl', 'bootout'], array_slice($launchctl[0][0], 0, 2));
+        self::assertSame(['launchctl', 'bootstrap'], array_slice($launchctl[1][0], 0, 2));
         self::assertTrue($scheduler->catchesUp());
         self::assertSame($where, $scheduler->installed());
 
