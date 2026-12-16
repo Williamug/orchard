@@ -105,7 +105,7 @@ npm's severity `moderate` is reported as `medium`, and `info` as `low`, so that 
 
 ### `update`
 
-The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`, and a list of `projects`:
+The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`, the `checks` that must succeed after each update, and a list of `projects`. With `--dry-run`, it says what an update would do, without changing anything:
 
 | Field | Meaning |
 | :--- | :--- |

@@ -222,8 +222,9 @@ class Reporter
 
     /**
      * @param list<UpdateResult> $results
+     * @param list<string>       $checks
      */
-    public function renderUpdateJson(OutputInterface $output, array $results, float $totalTime): void
+    public function renderUpdateJson(OutputInterface $output, array $results, float $totalTime, array $checks = []): void
     {
         $counts = $this->countResults($results);
 
@@ -234,6 +235,8 @@ class Reporter
                 'failed'     => $counts['failed'],
                 'total_time' => round($totalTime, 2),
             ],
+            // What must succeed after each update, so that a dry run can say so
+            'checks'   => $checks,
             'projects' => array_map(fn (UpdateResult $r) => [
                 'name'         => $r->project->name,
                 'path'         => $r->project->path,
