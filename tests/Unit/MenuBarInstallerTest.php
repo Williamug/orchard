@@ -66,6 +66,18 @@ class MenuBarInstallerTest extends TestCase
         self::assertSame([], glob($this->dir . '/tmp/*'));
     }
 
+    public function testStartAtLoginFollowsTheApp(): void
+    {
+        mkdir($this->dir . '/home/Library/LaunchAgents', 0755, true);
+        $plist = $this->dir . '/home/Library/LaunchAgents/Orchard.plist';
+        file_put_contents($plist, '<array><string>/Users/me/build/Orchard.app/Contents/MacOS/orchard-desktop</string></array><key>RunAtLoad</key>');
+
+        $installer = $this->installer('Darwin');
+        $app       = $installer->install($installer->latest());
+
+        self::assertSame('<array><string>' . $app . '/Contents/MacOS/orchard-desktop</string></array><key>RunAtLoad</key>', file_get_contents($plist));
+    }
+
     public function testReplacesOnlyItsOwnApp(): void
     {
         mkdir($this->dir . '/Applications/Orchard.app/Contents', 0755, true);

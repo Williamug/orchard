@@ -236,11 +236,32 @@ class MenuBarInstaller
             ($this->run)(['hdiutil', 'detach', $volume, '-quiet']);
         }
 
+        $this->moveLoginItem($app . '/Contents/MacOS/' . self::MAC_PROCESS);
+
         if ($start) {
             ($this->run)(['open', $app]);
         }
 
         return $app;
+    }
+
+    /**
+     * "Start at login" names the app's executable. Installed somewhere else before, such as a build of its own,
+     * it would start the old one.
+     */
+    private function moveLoginItem(string $executable): void
+    {
+        $file  = $this->home . '/Library/LaunchAgents/Orchard.plist';
+        $plist = is_file($file) ? (string) file_get_contents($file) : '';
+        $moved = preg_replace(
+            '~<string>[^<]*/Orchard\.app/Contents/MacOS/' . self::MAC_PROCESS . '</string>~',
+            '<string>' . htmlspecialchars($executable, ENT_XML1) . '</string>',
+            $plist,
+        );
+
+        if ($moved !== null && $moved !== $plist) {
+            file_put_contents($file, $moved);
+        }
     }
 
     private function installLinux(string $appImage, bool $start): string
