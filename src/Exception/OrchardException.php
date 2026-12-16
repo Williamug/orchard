@@ -36,6 +36,11 @@ class OrchardException extends \RuntimeException
         return new self(sprintf('Self-update failed: %s', $error));
     }
 
+    public static function menuBarFailed(string $error): self
+    {
+        return new self(sprintf('Menu bar app: %s', $error));
+    }
+
     public static function scanFailed(string $error): self
     {
         return new self(sprintf('Could not scan for projects: %s', $error));

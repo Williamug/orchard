@@ -7,6 +7,7 @@ Nothing on this page changes your projects, except updates that you confirm in `
 - [Which projects Orchard finds](#which-projects-orchard-finds)
 - [In your browser: `serve`](#in-your-browser-serve)
 - [On one screen in the terminal: `ui`](#on-one-screen-in-the-terminal-ui)
+- [In the menu bar: `menubar`](#in-the-menu-bar-menubar)
 - [Every day, with notifications: `schedule` and `check`](#every-day-with-notifications-schedule-and-check)
 - [As plain output: `status`, `outdated` and `audit`](#as-plain-output-status-outdated-and-audit)
 - [Where a package is used: `uses`](#where-a-package-is-used-uses)
@@ -89,6 +90,27 @@ Updates are shown first and need your confirmation. In this preview, `1` and `2`
 Updates follow your configuration, including `parallel`, `auto_branch` and `checks`. Failed projects stay selected, so you can press `u` to try again. Press `Ctrl+C` twice to stop running updates.
 
 To commit updates or open pull requests, use [`orchard update`](updating-projects.md) instead. The screen needs at least 60 × 10 characters, and is not available on Windows.
+
+## In the menu bar: `menubar`
+
+The [menu bar app](https://github.com/Williamug/orchard-desktop) keeps an eye on your projects all day: a leaf in the menu bar, or in the system tray on Windows and Linux, that turns amber when Laravel or PHP support ends and red for vulnerabilities. Its menu lists the projects that need attention, and opens them in the dashboard.
+
+```bash
+orchard menubar install     # Install it, or update it
+orchard menubar remove      # Remove it, and its start at login (macOS and Linux)
+```
+
+`install` downloads the latest release, checks it against the checksum GitHub publishes, and starts it:
+
+| System | Where it goes |
+| :--- | :--- |
+| macOS | `/Applications/Orchard.app`, or `~/Applications` without permission for `/Applications`. Only an earlier version of the app is replaced, never another app called Orchard |
+| Linux | `~/.local/bin/orchard-menubar.AppImage`, with an entry in your desktop's menu. AppImages need FUSE, often the `libfuse2` package |
+| Windows | Orchard's installer opens, and adds Orchard to the Start menu |
+
+The app isn't signed, which costs money that a free tool doesn't have. Installed by Orchard rather than downloaded in a browser, it opens without macOS or Windows warning about that. You can also [download it yourself](https://github.com/Williamug/orchard-desktop/releases/latest).
+
+The app runs `orchard check` every six hours and announces new problems itself. If you also use `schedule`, you get each notification twice, so `install` suggests removing the daily check with `orchard schedule --remove`.
 
 ## Every day, with notifications: `schedule` and `check`
 

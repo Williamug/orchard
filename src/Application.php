@@ -8,6 +8,7 @@ use Orchard\Command\AuditCommand;
 use Orchard\Command\CheckCommand;
 use Orchard\Command\OutdatedCommand;
 use Orchard\Command\ScanCommand;
+use Orchard\Command\MenuBarCommand;
 use Orchard\Command\ScheduleCommand;
 use Orchard\Command\SelfUpdateCommand;
 use Orchard\Command\ServeCommand;
@@ -29,6 +30,7 @@ use Orchard\Service\LockFileComparer;
 use Orchard\Service\Notifier;
 use Orchard\Service\NpmAuditRunner;
 use Orchard\Service\NpmUpdater;
+use Orchard\Service\MenuBarInstaller;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\PackageFinder;
 use Orchard\Service\ProjectScanner;
@@ -78,6 +80,7 @@ class Application extends SymfonyApplication
             new UpgradeCommand($configLoader, $scanner, $reporter, $orchestrator, new GitPublisher($gitGuard, $branches, $worktrees), new PackageFinder()),
             new CheckCommand($configLoader, $scanner, $reporter, $auditRunner, $npmRunner, new AlertDetector(), new CheckHistory($orchardHome . '/.orchard/last-check.json'), $notifier),
             new ScheduleCommand($configLoader, new Scheduler($orchardHome), $notifier),
+            new MenuBarCommand(new MenuBarInstaller($orchardHome), new Scheduler($orchardHome)),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);
     }
