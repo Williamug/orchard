@@ -96,6 +96,52 @@ class BackgroundCheckTest extends TestCase
         self::assertCount(1, $this->notifications);
     }
 
+    public function testJsonListsEveryProjectsProblemsMostSevereFirst(): void
+    {
+        $this->findings = [
+            'api'  => [$this->finding('laravel/framework', 'medium', 'CVE-1'), $this->finding('guzzlehttp/guzzle', 'high', 'CVE-2')],
+            'shop' => [$this->finding('symfony/mime', 'critical', 'CVE-3')],
+        ];
+
+        [, $display] = $this->check(['--json' => true, '--no-notify' => true]);
+        $json = json_decode($display, true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $json['format']);
+        self::assertSame(['shop', 'api'], array_column($json['problems'], 'name'));
+        self::assertSame(['critical', 'high'], array_column($json['problems'], 'severity'));
+        self::assertSame(
+            ['type' => 'vulnerability', 'text' => 'high vulnerability in guzzlehttp/guzzle', 'severity' => 'high', 'manager' => 'composer', 'package' => 'guzzlehttp/guzzle'],
+            $json['problems'][1]['problems'][0],
+        );
+        self::assertSame('laravel/framework', $json['problems'][1]['problems'][1]['package']);
+    }
+
+    public function testLastShowsTheSavedResultWithoutChecking(): void
+    {
+        [, $display] = $this->check(['--last' => true, '--json' => true]);
+        self::assertSame(['format' => 1, 'checked_at' => null, 'projects' => 0, 'with_problems' => 0, 'problems' => []], json_decode($display, true));
+        self::assertStringContainsString('No check has run yet.', $this->check(['--last' => true])[1]);
+
+        $this->findings = ['api' => [$this->finding('laravel/framework', 'high', 'CVE-1')]];
+        $this->check();
+
+        // Found by the last check, not by this one
+        $this->findings = [];
+        $this->removeDir($this->tmpDir . '/fleet/shop');
+
+        [$code, $display] = $this->check(['--last' => true, '--json' => true]);
+        $json = json_decode($display, true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $code);
+        self::assertSame(1, $json['projects']);
+        self::assertSame(['api'], array_column($json['problems'], 'name'));
+        self::assertNotNull($json['checked_at']);
+        self::assertCount(1, $this->notifications);
+
+        [, $display] = $this->check(['--last' => true]);
+        self::assertMatchesRegularExpression('~1 of 1 project\(s\) need attention.*\n\n?.*api  \S+api\n  high vulnerability in laravel/framework~s', str_replace(PHP_EOL, "\n", $display));
+    }
+
     // Windows quotes shell arguments differently, and never uses cron
     #[RequiresOperatingSystem('Linux|Darwin')]
     public function testScheduleInstallsTheCheckWithThePathAndOptions(): void

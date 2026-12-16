@@ -128,7 +128,7 @@ To check now, run the same check yourself:
 orchard check
 ```
 
-It prints and notifies only what is new since the last check. `--no-notify` leaves out the notification, and `--json` gives the result for scripts. Updating Orchard with `self-update` keeps the daily check, because it runs the same file.
+It prints and notifies only what is new since the last check. `--no-notify` leaves out the notification, and `--json` gives the result for scripts. `orchard check --last` shows everything the last check found, new or not, without checking again. Updating Orchard with `self-update` keeps the daily check, because it runs the same file.
 
 ## As plain output: `status`, `outdated` and `audit`
 

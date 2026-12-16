@@ -152,6 +152,10 @@ One object:
 | `not_checked` | Projects that could not be checked, for example without a network |
 | `alerts` | One entry per project with something new: `project`, `path`, `severity` (the most severe new vulnerability, or `null`) and `problems`, a list of sentences |
 | `notified` | Whether a notification was shown |
+| `format` | `1`. It goes up if the output changes in a way that breaks scripts |
+| `problems` | Every project with known problems, new or not, most severe first: `name`, `path`, `severity` (its most severe vulnerability, or `null`) and `problems`. Each problem has `type` (`vulnerability` or `support`), `text`, `severity`, and for vulnerabilities `manager` (`composer` or `npm`) and `package` |
+
+`orchard check --last --json` shows what the last check found, without checking again: `format`, `checked_at` (`null` before the first check), `projects`, `with_problems` and `problems`. Projects that no longer exist are left out.
 
 
 ---
