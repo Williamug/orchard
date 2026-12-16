@@ -37,6 +37,7 @@ class WebDashboardTest extends TestCase
     #[TestWith(['/app.css', 'text/css'])]
     #[TestWith(['/app.js', 'text/javascript'])]
     #[TestWith(['/theme.js', 'text/javascript'])]
+    #[TestWith(['/favicon.svg', 'image/svg+xml'])]
     #[TestWith(['/data.json?x=1', 'application/json'])]
     public function testServesThePage(string $path, string $type): void
     {

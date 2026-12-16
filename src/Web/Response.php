@@ -26,7 +26,7 @@ final readonly class Response
             'Connection: close',
             'Cache-Control: no-store',
             // The page loads nothing from elsewhere, and no other page can embed it
-            "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
                 . "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
             'X-Content-Type-Options: nosniff',
             'Referrer-Policy: no-referrer',
