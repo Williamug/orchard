@@ -93,10 +93,12 @@ To commit updates or open pull requests, use [`orchard update`](updating-project
 
 ## In the menu bar: `menubar`
 
-The [menu bar app](https://github.com/Williamug/orchard-desktop) keeps an eye on your projects all day: a leaf in the menu bar, or in the system tray on Windows and Linux, that turns amber when Laravel or PHP support ends and red for vulnerabilities. Its menu lists the projects that need attention, and opens them in the dashboard.
+The [menu bar app](https://github.com/Williamug/orchard-desktop) keeps an eye on your projects all day: a leaf in the menu bar, or in the system tray on Windows and Linux, that turns amber when Laravel or PHP support ends and red for vulnerabilities. Its menu lists the projects that need attention, and opens them in the dashboard or your editor. It can also fix a project's vulnerabilities, or those of all projects, each in its own pull request, after you confirm.
+
+<img src="images/menubar.png" width="811" alt="Orchard's menu with eight example projects and their vulnerabilities. The menu of acme-store lists its vulnerable packages and a pull request whose checks passed">
 
 ```bash
-orchard menubar install     # Install it, or update it
+orchard menubar install     # Install it, or update it. From version 0.3.0, its menu offers new versions too
 orchard menubar remove      # Remove it, and its start at login (macOS and Linux)
 ```
 
@@ -110,7 +112,7 @@ orchard menubar remove      # Remove it, and its start at login (macOS and Linux
 
 The app isn't signed, which costs money that a free tool doesn't have. Installed by Orchard rather than downloaded in a browser, it opens without macOS or Windows warning about that. You can also [download it yourself](https://github.com/Williamug/orchard-desktop/releases/latest).
 
-The app runs `orchard check` every six hours and announces new problems itself. If you also use `schedule`, you get each notification twice, so `install` suggests removing the daily check with `orchard schedule --remove`.
+The app runs `orchard check` every six hours, or once a day or week if you choose so in its menu, and announces new problems itself. If you also use `schedule`, you get each notification twice, so `install` suggests removing the daily check with `orchard schedule --remove`.
 
 ## Every day, with notifications: `schedule` and `check`
 
