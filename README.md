@@ -1,4 +1,4 @@
-# 🍃 Orchard
+# <img src="docs/images/logo.svg" width="40" height="40" alt="" align="top"> Orchard
 
 [![Tests](https://github.com/Williamug/orchard/actions/workflows/test.yml/badge.svg)](https://github.com/Williamug/orchard/actions/workflows/test.yml)
 [![Latest release](https://img.shields.io/github/v/release/Williamug/orchard)](https://github.com/Williamug/orchard/releases/latest)
