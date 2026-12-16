@@ -42,10 +42,26 @@ class MenuBarCommandTest extends TestCase
         self::assertStringContainsString('Unknown action "uninstall"', $tester->getDisplay());
     }
 
-    private function tester(bool $scheduled, ?string $installed = null): CommandTester
+    public function testDoesNothingWhenTheLatestIsInstalled(): void
     {
-        $installer = new class ($installed) extends MenuBarInstaller {
-            public function __construct(private readonly ?string $current)
+        $tester = $this->tester(scheduled: false, installed: '/Applications/Orchard.app', version: '0.2.0');
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('✔ Orchard 0.2.0 is installed, which is the latest version.', $tester->getDisplay());
+        self::assertStringNotContainsString('Downloading', $tester->getDisplay());
+
+        $tester->execute(['--force' => true]);
+        self::assertStringContainsString('✔ Updated to Orchard 0.2.0', $tester->getDisplay());
+
+        $tester = $this->tester(scheduled: false, installed: '/Applications/Orchard.app', version: '0.1.0');
+        $tester->execute([]);
+        self::assertStringContainsString('✔ Updated from 0.1.0 to Orchard 0.2.0', $tester->getDisplay());
+    }
+
+    private function tester(bool $scheduled, ?string $installed = null, ?string $version = null): CommandTester
+    {
+        $installer = new class ($installed, $version) extends MenuBarInstaller {
+            public function __construct(private readonly ?string $current, private readonly ?string $version)
             {
                 parent::__construct(sys_get_temp_dir(), 'Darwin');
             }
@@ -63,6 +79,11 @@ class MenuBarCommandTest extends TestCase
             public function installed(): ?string
             {
                 return $this->current;
+            }
+
+            public function installedVersion(): ?string
+            {
+                return $this->version;
             }
 
             public function remove(): array

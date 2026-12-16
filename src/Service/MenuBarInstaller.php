@@ -129,11 +129,18 @@ class MenuBarInstaller
                 throw OrchardException::menuBarFailed('the download does not match its published checksum');
             }
 
-            return match ($this->os) {
+            $where = match ($this->os) {
                 'Darwin'  => $this->installMac($file, $directory, $start),
                 'Linux'   => $this->installLinux($file, $start),
                 default   => $this->installWindows($file),
             };
+
+            if ($this->os !== 'Darwin') {
+                @mkdir(dirname($this->versionFile()), 0700, true);
+                @file_put_contents($this->versionFile(), $release['version'] . "\n");
+            }
+
+            return $where;
         } finally {
             $this->removeDirectory($directory);
         }
@@ -167,6 +174,7 @@ class MenuBarInstaller
         } else {
             ($this->run)(['pkill', '-f', self::LINUX_FILE]);
             $files = [
+                $this->versionFile(),
                 $this->linuxApp(),
                 $this->home . '/.local/share/applications/orchard-menubar.desktop',
                 $this->home . '/.config/autostart/Orchard.desktop',
@@ -180,6 +188,23 @@ class MenuBarInstaller
         }
 
         return $removed;
+    }
+
+    /**
+     * The installed app's version, or null if it isn't installed or its version is unknown.
+     */
+    public function installedVersion(): ?string
+    {
+        if ($this->os === 'Darwin') {
+            $plist = (string) @file_get_contents($this->macApp() . '/Contents/Info.plist');
+
+            return preg_match('~<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>~', $plist, $matches) === 1 ? $matches[1] : null;
+        }
+
+        // An AppImage or a Windows installation doesn't say, so install() notes it
+        $version = trim((string) @file_get_contents($this->versionFile()));
+
+        return $version !== '' && ($this->os === 'Windows' || is_file($this->linuxApp())) ? $version : null;
     }
 
     /**
@@ -205,6 +230,11 @@ class MenuBarInstaller
         $folder = $this->applications ?? (is_writable('/Applications') ? '/Applications' : $this->home . '/Applications');
 
         return $folder . '/Orchard.app';
+    }
+
+    private function versionFile(): string
+    {
+        return $this->home . '/.orchard/menubar-version';
     }
 
     private function linuxApp(): string

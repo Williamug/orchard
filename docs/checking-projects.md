@@ -100,7 +100,7 @@ orchard menubar install     # Install it, or update it
 orchard menubar remove      # Remove it, and its start at login (macOS and Linux)
 ```
 
-`install` downloads the latest release, checks it against the checksum GitHub publishes, and starts it:
+`install` downloads the latest release, checks it against the checksum GitHub publishes, and starts it. If the latest version is already installed, it says so and changes nothing; `--force` installs it again:
 
 | System | Where it goes |
 | :--- | :--- |
