@@ -9,6 +9,7 @@ Nothing on this page changes your projects, except updates that you confirm in `
 - [On one screen in the terminal: `ui`](#on-one-screen-in-the-terminal-ui)
 - [Every day, with notifications: `schedule` and `check`](#every-day-with-notifications-schedule-and-check)
 - [As plain output: `status`, `outdated` and `audit`](#as-plain-output-status-outdated-and-audit)
+- [Where a package is used: `uses`](#where-a-package-is-used-uses)
 
 ## Which projects Orchard finds
 
@@ -138,6 +139,42 @@ orchard audit       # Known vulnerabilities, most severe first
 ```
 
 `outdated` and `audit` read the versions in `composer.lock`, so a project's packages don't need to be installed.
+
+## Where a package is used: `uses`
+
+Before you upgrade a package across your projects, see where it is and how far behind each project is:
+
+```bash
+orchard uses livewire/livewire     # A Composer package
+orchard uses vite                  # An npm package; also @inertiajs/vue3
+```
+
+```
+🍃 Orchard – livewire/livewire (composer), latest v4.4.13
+
+Project            Requires     Installed
+client-portal      ^3.0         v3.4.8      new major version: 4
+booking-app        4.0          v4.0.0      composer.json stops at an older version
+inventory          ^4.1         v4.4.8      update available
+analytics          indirectly   v4.4.13     latest
+
+4 project(s) use livewire/livewire.
+1 can update within their constraint: "orchard update --package=livewire/livewire"
+1 require an older version on purpose: change the constraint to update them.
+1 need a new major version, which can break things: read its upgrade guide first.
+1 use it only because another package needs it, so their own constraints decide its version.
+```
+
+The oldest versions come first.
+
+- **Requires** is the constraint in `composer.json` or `package.json`, with `(dev)` for development packages. **Indirectly** means the project doesn't require it itself, but another package does.
+- **Installed** is the version in the lock file.
+- The last column compares it with the latest stable version:
+  - **update available**: the constraint allows a newer version, and `orchard update` installs it.
+  - **stops at an older version**: the same major version has a newer release, but the constraint doesn't allow it.
+  - **new major version**: one that can break things. Upgrading takes a new constraint and changes to your code.
+
+`uses` reads `composer.json`, `package.json` and their lock files, so packages don't need to be installed. It asks Composer or npm only for the latest version, once, from the first project's repositories, so private packages work too. Use `--json` for [scripts](automation.md#uses).
 
 ### Laravel and PHP support
 
