@@ -90,6 +90,15 @@ final readonly class PackageUsage
         ];
     }
 
+    /**
+     * For usort: the oldest installed version first, as those need the most work, then by project name.
+     */
+    public static function oldestFirst(self $a, self $b): int
+    {
+        return version_compare(self::normalise($a->installed ?? '999999'), self::normalise($b->installed ?? '999999'))
+            ?: strcasecmp($a->project->name, $b->project->name);
+    }
+
     public static function normalise(string $version): string
     {
         return ltrim($version, 'vV');

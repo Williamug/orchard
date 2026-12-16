@@ -15,8 +15,8 @@ use Symfony\Component\Process\Process;
 
 class UpdateOrchestrator
 {
-    private const SKIP_REASON_DIRTY         = 'DIRTY_GIT';
-    private const SKIP_REASON_NO_REPO       = 'NOT_GIT_REPO';
+    public const SKIP_REASON_DIRTY          = 'DIRTY_GIT';
+    public const SKIP_REASON_NO_REPO        = 'NOT_GIT_REPO';
     private const SKIP_REASON_BRANCH_EXISTS = 'BRANCH_EXISTS';
     private const SKIP_REASON_UNPUSHED_BASE = 'UNPUSHED_BASE';
     private const FAIL_REASON_BRANCH        = 'BRANCH_FAILED';
@@ -48,6 +48,8 @@ class UpdateOrchestrator
      * @param string|null   $base Branch for the pull request, instead of the checked out one
      * @param string|null   $npm  Also update npm packages after Composer: NpmUpdater::FIX or NpmUpdater::UPDATE
      * @param list<string>  $npmOnly Paths of projects where only npm needs to run
+     * @param array<string, array{package: string, constraint: string, dev: bool}> $requires By project path: a constraint
+     *                                to require with "composer require" instead of updating
      * @return list<UpdateResult>
      */
     public function run(
@@ -64,6 +66,7 @@ class UpdateOrchestrator
         ?string $base = null,
         ?string $npm = null,
         array $npmOnly = [],
+        array $requires = [],
     ): array {
         if ($worktree && $this->worktrees === null) {
             throw new \LogicException('Updating in a separate copy needs a WorktreeManager');
@@ -85,7 +88,7 @@ class UpdateOrchestrator
 
                 $targets = $packages[$project->path] ?? [];
                 $onlyNpm = $npm !== null && in_array($project->path, $npmOnly, true);
-                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $worktree, $base, $repoBlock, $npm, $onlyNpm);
+                $started = $this->start($project, $dryRun, $autoBranchName, $timeout, $targets, $worktree, $base, $repoBlock, $npm, $onlyNpm, $requires[$project->path] ?? null);
 
                 if ($started instanceof UpdateResult) {
                     $results[$index] = $started->with(packages: $targets);
@@ -173,6 +176,7 @@ class UpdateOrchestrator
      *
      * @param list<string> $packages
      * @param array<string, array{status: UpdateStatus, reason: string, error: string}|null> $repoBlock
+     * @param array{package: string, constraint: string, dev: bool}|null $require
      * @return UpdateResult|array{process: Process, path: string, before: array<string, string>, npmBefore: array<string, string>|null, npm: bool, step: string}
      */
     private function start(
@@ -186,6 +190,7 @@ class UpdateOrchestrator
         array &$repoBlock,
         ?string $npm,
         bool $onlyNpm,
+        ?array $require = null,
     ): array|UpdateResult {
         $branch = null;
 
@@ -242,9 +247,11 @@ class UpdateOrchestrator
 
             $before    = $this->lockFiles->snapshot($path);
             $npmBefore = $usesNpm ? $this->lockFiles->npmSnapshot($path) : null;
-            $process   = $onlyNpm
-                ? $this->npmUpdater->createProcess($path, (string) $npm, $timeout)
-                : $this->composerRunner->createUpdateProcess($path, $timeout, $packages);
+            $process   = match (true) {
+                $onlyNpm          => $this->npmUpdater->createProcess($path, (string) $npm, $timeout),
+                $require !== null => $this->composerRunner->createRequireProcess($path, $require['package'], $require['constraint'], $require['dev'], $timeout),
+                default           => $this->composerRunner->createUpdateProcess($path, $timeout, $packages),
+            };
             $process->start();
 
             return [

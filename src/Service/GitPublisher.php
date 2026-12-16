@@ -120,9 +120,11 @@ class GitPublisher
         try {
             $root   = $this->gitGuard->getRoot($result->path()) ?? $result->path();
             $prefix = $this->run(['git', 'rev-parse', '--show-prefix'], $result->path());
-            $result = $result->with(otherFiles: array_values(array_diff(
+            // An upgrade changes composer.json on purpose
+            $expected = $result->upgrade !== null ? [...self::LOCK_FILES, 'composer.json'] : self::LOCK_FILES;
+            $result   = $result->with(otherFiles: array_values(array_diff(
                 $result->files,
-                array_map(static fn (string $file) => $prefix . $file, self::LOCK_FILES),
+                array_map(static fn (string $file) => $prefix . $file, $expected),
             )));
 
             $this->run(
@@ -262,9 +264,9 @@ class GitPublisher
     {
         $managers = array_unique(array_column($result->changes, 'manager'));
         $kind     = count($managers) > 1 ? 'both' : ($managers === [PackageChange::NPM] ? 'npm' : 'composer');
-        $subject  = realpath($result->path()) === realpath($root)
-            ? self::SUBJECTS[$kind]
-            : self::SUBJECTS[$kind] . ' in ' . $result->project->name;
+        $upgrade  = $result->upgrade;
+        $subject  = $upgrade !== null ? sprintf('chore(deps): upgrade %s to %s', $upgrade['package'], $upgrade['to']) : self::SUBJECTS[$kind];
+        $subject .= realpath($result->path()) === realpath($root) ? '' : ' in ' . $result->project->name;
 
         $line = static fn (PackageChange $change) => '- ' . match (null) {
             $change->from => sprintf('%s: added %s', $change->name, $change->to),
@@ -275,6 +277,10 @@ class GitPublisher
         $composer = array_filter($result->changes, static fn (PackageChange $change) => $change->manager === PackageChange::COMPOSER);
         $npm      = array_filter($result->changes, static fn (PackageChange $change) => $change->manager === PackageChange::NPM);
         $changes  = array_map($line, $composer);
+
+        if ($upgrade !== null) {
+            array_unshift($changes, sprintf('composer.json: %s %s → %s', $upgrade['package'], $upgrade['from'], $upgrade['to']), '');
+        }
 
         if ($npm !== []) {
             // npm locks hundreds of packages, so only the project's own are listed
@@ -307,7 +313,14 @@ class GitPublisher
             $files[] = sprintf('- and %d more', $hidden);
         }
 
-        $sections = array_filter([$subject, implode("\n", $changes), implode("\n", $files)]);
+        $notes = $upgrade === null ? '' : implode("\n", [
+            $upgrade['checks'] !== []
+                ? 'Checks that passed: ' . implode(', ', array_map(static fn (string $check) => '`' . $check . '`', $upgrade['checks']))
+                : 'No checks ran.',
+            sprintf('A new major version can need changes to your code even when the checks pass. Read the upgrade guide of %s before merging.', $upgrade['package']),
+        ]);
+
+        $sections = array_filter([$subject, implode("\n", $changes), $notes, implode("\n", $files)]);
 
         return implode("\n\n", $sections) . "\n";
     }
@@ -319,6 +332,11 @@ class GitPublisher
      */
     private function combinedSubject(array $subjects): string
     {
+        // Upgrades of one package, in projects that share a repository
+        if (preg_match('~^(chore\(deps\): upgrade \S+ to .+?)(?: in [^ ]+)?$~', $subjects[0], $match) === 1) {
+            return $match[1];
+        }
+
         $hasNpm      = array_filter($subjects, static fn (string $s) => str_contains($s, 'npm')) !== [];
         $hasComposer = array_filter($subjects, static fn (string $s) => str_contains($s, 'Composer')) !== [];
 

@@ -25,10 +25,10 @@ class TextPrompter implements Prompter
         private readonly ProjectSelector $selector = new ProjectSelector(),
     ) {}
 
-    public function selectProjects(array $projects): array
+    public function selectProjects(array $projects, string $action = 'update'): array
     {
         $question = new ChoiceQuestion(
-            'Select projects to update (names or numbers, separated by commas):',
+            sprintf('Select projects to %s (names or numbers, separated by commas):', $action),
             array_map(
                 static fn (Project $p) => OutputFormatter::escape($p->name)
                     . ' <comment>(' . OutputFormatter::escape($p->path) . ')</comment>',

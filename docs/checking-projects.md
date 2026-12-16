@@ -160,8 +160,8 @@ analytics          indirectly   v4.4.13     latest
 
 4 project(s) use livewire/livewire.
 1 can update within their constraint: "orchard update --package=livewire/livewire"
-1 require an older version on purpose: change the constraint to update them.
-1 need a new major version, which can break things: read its upgrade guide first.
+1 require an older version: "orchard upgrade livewire/livewire" raises their constraint.
+1 need a new major version, which can break things. Read its upgrade guide, then "orchard upgrade livewire/livewire".
 1 use it only because another package needs it, so their own constraints decide its version.
 ```
 
@@ -172,7 +172,7 @@ The oldest versions come first.
 - The last column compares it with the latest stable version:
   - **update available**: the constraint allows a newer version, and `orchard update` installs it.
   - **stops at an older version**: the same major version has a newer release, but the constraint doesn't allow it.
-  - **new major version**: one that can break things. Upgrading takes a new constraint and changes to your code.
+  - **new major version**: one that can break things. Upgrading takes a new constraint and changes to your code. [`orchard upgrade`](updating-projects.md#to-a-new-major-version-upgrade) does the first part.
 
 `uses` reads `composer.json`, `package.json` and their lock files, so packages don't need to be installed. It asks Composer or npm only for the latest version, once, from the first project's repositories, so private packages work too. Use `--json` for [scripts](automation.md#uses).
 

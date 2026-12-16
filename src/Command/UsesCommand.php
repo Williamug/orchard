@@ -54,11 +54,7 @@ class UsesCommand extends ProjectCommand
             }
         }
 
-        // Oldest first, as those need the most work
-        usort($usages, static fn (PackageUsage $a, PackageUsage $b) => version_compare(
-            PackageUsage::normalise($a->installed ?? '999999'),
-            PackageUsage::normalise($b->installed ?? '999999'),
-        ) ?: strcasecmp($a->project->name, $b->project->name));
+        usort($usages, PackageUsage::oldestFirst(...));
 
         $latest = $usages !== [] ? $this->finder->latest($package, $usages[0]->project->path, $config->timeout ?: 60) : null;
 
@@ -132,11 +128,15 @@ class UsesCommand extends ProjectCommand
         }
 
         if ($count('pinned') > 0) {
-            $output->writeln(sprintf('%d require an older version on purpose: change the constraint to update them.', $count('pinned')));
+            $output->writeln(sprintf('%d require an older version: "orchard upgrade %s" raises their constraint.', $count('pinned'), $package));
         }
 
         if ($count('upgrade') > 0) {
-            $output->writeln(sprintf('%d need a new major version, which can break things: read its upgrade guide first.', $count('upgrade')));
+            $output->writeln(sprintf(
+                '%d need a new major version, which can break things. Read its upgrade guide, then %s.',
+                $count('upgrade'),
+                $manager === PackageUsage::COMPOSER ? sprintf('"orchard upgrade %s"', $package) : sprintf('"npm install %s@latest" in each project', $package),
+            ));
         }
 
         if ($indirect > 0) {
