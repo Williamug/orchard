@@ -13,9 +13,10 @@ interface Prompter
 {
     /**
      * @param non-empty-list<Project> $projects
+     * @param string                  $action What happens to them, such as "update" or "upgrade"
      * @return list<Project> In the same order as $projects
      */
-    public function selectProjects(array $projects): array;
+    public function selectProjects(array $projects, string $action = 'update'): array;
 
     /**
      * Ask whether to update Composer packages, npm packages or both. Both are chosen unless the user changes it.

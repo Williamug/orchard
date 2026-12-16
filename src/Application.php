@@ -14,6 +14,7 @@ use Orchard\Command\ServeCommand;
 use Orchard\Command\StatusCommand;
 use Orchard\Command\UiCommand;
 use Orchard\Command\UpdateCommand;
+use Orchard\Command\UpgradeCommand;
 use Orchard\Command\UsesCommand;
 use Orchard\Service\AlertDetector;
 use Orchard\Service\AuditRunner;
@@ -74,6 +75,7 @@ class Application extends SymfonyApplication
             new UiCommand($configLoader, $scanner, $reporter, $orchestrator, $outdated, $auditRunner, $npmRunner),
             new ServeCommand($configLoader, $scanner, $reporter, $outdated, $auditRunner, $npmRunner),
             new UsesCommand($configLoader, $scanner, $reporter, new PackageFinder()),
+            new UpgradeCommand($configLoader, $scanner, $reporter, $orchestrator, new GitPublisher($gitGuard, $branches, $worktrees), new PackageFinder()),
             new CheckCommand($configLoader, $scanner, $reporter, $auditRunner, $npmRunner, new AlertDetector(), new CheckHistory($orchardHome . '/.orchard/last-check.json'), $notifier),
             new ScheduleCommand($configLoader, new Scheduler($orchardHome), $notifier),
             new SelfUpdateCommand(new SelfUpdater()),

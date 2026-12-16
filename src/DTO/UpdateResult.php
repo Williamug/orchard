@@ -36,6 +36,8 @@ final readonly class UpdateResult
         public ?string $base = null,
         /** Where the update ran, if not in the project folder */
         public ?string $workingCopy = null,
+        /** @var array{package: string, from: string, to: string, checks: list<string>}|null A constraint that was raised, by "orchard upgrade" */
+        public ?array $upgrade = null,
     ) {}
 
     /**

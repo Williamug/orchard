@@ -113,6 +113,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 | Fix only known vulnerabilities | `orchard update --security` |
 | Update npm packages too, or only them | `orchard update --npm`, `orchard update --only=npm` |
 | Update one package everywhere | `orchard update --package=laravel/framework` |
+| Upgrade a package to a new major version, such as Livewire 3 to 4 | `orchard upgrade livewire/livewire --check="php artisan test" --pull-request` |
 | Run the tests after each update | `orchard update --check="php artisan test"` |
 | Get a pull request for each project, even while I'm in the middle of something | `orchard update --pull-request` |
 | Send those pull requests to another branch, such as `develop` | `orchard update --pull-request --base=develop` |

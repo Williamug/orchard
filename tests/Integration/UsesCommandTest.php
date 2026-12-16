@@ -52,8 +52,8 @@ class UsesCommandTest extends TestCase
         self::assertMatchesRegularExpression('~old +\^3\.0 +v3\.4\.0 +new major version: 4.*\n.*pinned +4\.0\.0 +v4\.0\.0 +composer\.json stops at an older version.*\n.*new +\^4\.0 +v4\.1\.0 +update available~', str_replace(PHP_EOL, "\n", $display));
         self::assertStringContainsString('3 project(s) use livewire/livewire.', $display);
         self::assertStringContainsString('1 can update within their constraint: "orchard update --package=livewire/livewire"', $display);
-        self::assertStringContainsString('1 require an older version on purpose', $display);
-        self::assertStringContainsString('1 need a new major version', $display);
+        self::assertStringContainsString('1 require an older version: "orchard upgrade livewire/livewire" raises their constraint.', $display);
+        self::assertStringContainsString('1 need a new major version, which can break things. Read its upgrade guide, then "orchard upgrade livewire/livewire".', $display);
     }
 
     public function testJson(): void

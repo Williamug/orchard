@@ -30,6 +30,21 @@ class ComposerRunner
         );
     }
 
+    /**
+     * Raise a package's constraint in composer.json, and update it and what depends on it.
+     *
+     * @param int $timeout Seconds, or 0 for no limit
+     */
+    public function createRequireProcess(string $path, string $package, string $constraint, bool $dev = false, int $timeout = 0): Process
+    {
+        return new Process(
+            // Without --dev, Composer would move a development package to "require"
+            command: ['composer', 'require', $package . ':' . $constraint, ...($dev ? ['--dev'] : []), '--with-all-dependencies', '--no-interaction', '--no-ansi', '--no-progress'],
+            cwd: $path,
+            timeout: $timeout > 0 ? $timeout : null,
+        );
+    }
+
     public function getVersion(string $path): ?string
     {
         $process = new Process(

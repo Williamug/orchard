@@ -36,7 +36,7 @@ class TerminalPrompter implements Prompter
             && Terminal::hasSttyAvailable();
     }
 
-    public function selectProjects(array $projects): array
+    public function selectProjects(array $projects, string $action = 'update'): array
     {
         // Prompts renumbers numeric keys when selecting everything
         $labels = [];
@@ -45,7 +45,7 @@ class TerminalPrompter implements Prompter
         }
 
         $prompt = new MultiSearchPrompt(
-            label: 'Which projects do you want to update?',
+            label: sprintf('Which projects do you want to %s?', $action),
             options: static fn (string $search) => array_filter(
                 $labels,
                 static fn (string $label) => $search === '' || mb_stripos($label, $search) !== false,

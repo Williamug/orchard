@@ -6,6 +6,7 @@
 - [Choosing what to update](#choosing-what-to-update)
 - [Running tests after each update](#running-tests-after-each-update)
 - [Branches, commits and pull requests](#branches-commits-and-pull-requests)
+- [To a new major version: `upgrade`](#to-a-new-major-version-upgrade)
 - [When a project is skipped](#when-a-project-is-skipped)
 - [When an update fails](#when-an-update-fails)
 
@@ -140,6 +141,41 @@ orchard update --pull-request --base=main
 
 **Until you merge it, your folder doesn't have the update**, so the dashboards and `orchard status` still show the vulnerabilities and outdated packages it fixes. They say that an update is waiting, and link to its pull request. Once you merge it and pull, they show the result. If you close a pull request without merging, delete its branch, such as `git branch -D chore/orchard-update-2026-12-15`, and Orchard stops showing it.
 
+## To a new major version: `upgrade`
+
+`orchard update` stays within the versions that each `composer.json` allows, so it never installs a new major version, such as Livewire 4 for a project that requires `^3.0`. `orchard upgrade` does:
+
+```bash
+orchard uses livewire/livewire                                   # See where it is first
+orchard upgrade livewire/livewire --dry-run                      # What would change
+orchard upgrade livewire/livewire --check="php artisan test" --pull-request
+```
+
+```
+🍃 Orchard – upgrade livewire/livewire to ^4.0, latest v4.4.13
+
+Project         Requires   Installed   Will require
+client-portal   ^3.0       v3.4.8      ^4.0
+booking-app     4.0        v4.0.0      ^4.0
+
+  ⚠ inventory — skipped (Already allows v4.4.13)
+  ⚠ analytics — skipped (Only another package requires it)
+```
+
+1. Orchard finds the projects that require the package and don't allow its latest version yet. By default it requires the latest major version, such as `^4.0`. Choose another with `--to`, such as `--to=^4.2`.
+2. In a terminal, you select the projects and confirm, as with `update`.
+3. Each project runs `composer require livewire/livewire:^4.0 --with-all-dependencies`, with `--dev` for development packages. Composer updates what depends on the package too.
+4. Your [checks](#running-tests-after-each-update) run. **This matters more than for updates**, because new major versions change things. Orchard says so when no checks are set.
+5. With `--commit` or `--pull-request`, the commit and pull request say which constraint changed and which checks passed.
+
+**An upgrade always happens on a new branch**, such as `chore/orchard-update-2026-12-16-livewire-livewire-4.0`, never on the branch you are on. Without `--pull-request`, Orchard creates it in your project folder, so projects with uncommitted changes are skipped. With `--pull-request`, it works in a separate copy, as described in [Pull requests](#pull-requests). Until you merge it, the dashboards show the upgrade as waiting.
+
+If Composer can't upgrade a project, its error says why, for example that another package or your PHP version doesn't allow the new version. Orchard then goes back to the branch you were on and deletes the empty upgrade branch. If a check fails, the changes stay on the upgrade branch so you can look at them.
+
+**Passing checks don't mean the upgrade is done.** New major versions can need changes to your code that tests don't cover. Read the package's upgrade guide before merging. For Laravel itself, [Laravel Shift](https://laravelshift.com) can make many of those changes for you.
+
+`upgrade` works with Composer packages. For npm, run `npm install vite@latest` in each project: `orchard uses vite` lists them. It also accepts `--commit`, `--pull-request`, `--base`, `--check`, `--no-checks`, `--parallel` and `--json`, as `update` does.
+
 ## When a project is skipped
 
 Orchard gives a reason for every project it skips:
@@ -154,6 +190,8 @@ Orchard gives a reason for every project it skips:
 | `NOT_VULNERABLE` | `--security` found no known vulnerabilities in the packages chosen | Nothing |
 | `NO_PACKAGE_LOCK` | `--only=npm`, but the project has no `package-lock.json` | Nothing, or use npm in the project |
 | `DRY_RUN` | The project would be updated | Run again without `--dry-run` |
+| `Already allows …`, `Already requires …` | `upgrade`: the project's constraint already allows the new version | Nothing, or `orchard update --package=…` to install it |
+| `Only another package requires it` | `upgrade`: the project doesn't require the package itself | Upgrade the package that requires it |
 
 `DIRTY_GIT` is common after an earlier update, because that changed `composer.lock`. Commit or discard the change, or use `--commit` next time. `--pull-request` never skips a project for this.
 

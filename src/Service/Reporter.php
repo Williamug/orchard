@@ -247,6 +247,7 @@ class Reporter
                 'pull_request' => $r->pullRequest,
                 'base'         => $r->base,
                 'other_files'  => $r->otherFiles,
+                'upgrade'      => $r->upgrade !== null ? array_diff_key($r->upgrade, ['checks' => 0]) : null,
                 'changes'      => array_map(static fn (PackageChange $c) => [
                     'name'    => $c->name,
                     'from'    => $c->from,

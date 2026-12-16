@@ -30,7 +30,7 @@ orchard update -n --security --check="php artisan test" --pull-request
 | `2` | Orchard could not start, because of an invalid configuration, path or combination of options |
 
 Code `1` means one of these:
-- An update, a check, a commit or a pull request failed
+- An update or upgrade, a check, a commit or a pull request failed
 - Vulnerabilities remain after `update --security`
 - With `update --npm`, npm failed or could not fix every vulnerability
 - `audit` found vulnerabilities in Composer or npm packages, or could not check a project. Projects that npm doesn't support, and computers without npm, don't count
@@ -41,7 +41,7 @@ So `orchard audit` can fail a CI job on its own.
 
 ## JSON output
 
-`scan`, `status`, `outdated`, `audit`, `uses`, `check` and `update` accept `--json`. If the command cannot run, the output is `{"error": "…"}` and the exit code is `2`.
+`scan`, `status`, `outdated`, `audit`, `uses`, `check`, `update` and `upgrade` accept `--json`. If the command cannot run, the output is `{"error": "…"}` and the exit code is `2`.
 
 This lists the vulnerable projects with [jq](https://jqlang.org):
 
@@ -122,6 +122,9 @@ The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`,
 | `other_files` | Committed files other than `composer.lock` |
 | `pull_request` | URL of the pull request, or `null` |
 | `base` | Branch that the pull request is for, or `null` |
+| `upgrade` | For `upgrade`: `package`, `from` and `to`, the constraints before and after. `null` for updates |
+
+`upgrade` gives the same output. Its skipped projects have reasons such as `Already allows v4.4.13`.
 
 ### `uses`
 
