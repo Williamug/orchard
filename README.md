@@ -108,6 +108,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 | Find Laravel and PHP versions that no longer get security fixes | `orchard status` |
 | Get a notification when a project has a new vulnerability | `orchard schedule` |
 | List outdated packages | `orchard outdated` |
+| See which projects use a package, and at which version | `orchard uses livewire/livewire` |
 | Choose projects and update them | `orchard update` |
 | Fix only known vulnerabilities | `orchard update --security` |
 | Update npm packages too, or only them | `orchard update --npm`, `orchard update --only=npm` |

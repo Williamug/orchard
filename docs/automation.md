@@ -41,7 +41,7 @@ So `orchard audit` can fail a CI job on its own.
 
 ## JSON output
 
-`scan`, `status`, `outdated`, `audit`, `check` and `update` accept `--json`. If the command cannot run, the output is `{"error": "…"}` and the exit code is `2`.
+`scan`, `status`, `outdated`, `audit`, `uses`, `check` and `update` accept `--json`. If the command cannot run, the output is `{"error": "…"}` and the exit code is `2`.
 
 This lists the vulnerable projects with [jq](https://jqlang.org):
 
@@ -122,6 +122,20 @@ The output has a `summary` with `updated`, `skipped`, `failed` and `total_time`,
 | `other_files` | Committed files other than `composer.lock` |
 | `pull_request` | URL of the pull request, or `null` |
 | `base` | Branch that the pull request is for, or `null` |
+
+### `uses`
+
+One object, with `package`, `manager` (`composer` or `npm`), `latest` (or `null` if it couldn't be found), and a list of `projects`, oldest version first:
+
+| Field | Meaning |
+| :--- | :--- |
+| `project`, `path` | Directory name and full path |
+| `manager` | `composer` or `npm` |
+| `constraint` | As required in `composer.json` or `package.json`, or `null` if only another package requires it |
+| `installed` | Version in the lock file, or `null` without one |
+| `dev` | `true` for a development package |
+| `direct` | `true` if the project requires it itself |
+| `standing` | `latest`, `update` (the constraint allows a newer version), `pinned` (it doesn't), `upgrade` (a new major version), or `null` if a version is unknown |
 
 ### `check`
 
