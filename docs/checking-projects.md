@@ -95,7 +95,7 @@ To commit updates or open pull requests, use [`orchard update`](updating-project
 
 The [menu bar app](https://github.com/Williamug/orchard-desktop) keeps an eye on your projects all day: a leaf in the menu bar, or in the system tray on Windows and Linux, that turns amber when Laravel or PHP support ends and red for vulnerabilities. Its menu lists the projects that need attention, and opens them in the dashboard or your editor. It can also fix a project's vulnerabilities, or those of all projects, each in its own pull request, after you confirm.
 
-<img src="images/menubar.png" width="811" alt="Orchard's menu with eight example projects and their vulnerabilities. The menu of acme-store lists its vulnerable packages and a pull request whose checks passed">
+<img src="images/menubar.png" width="803" alt="Orchard's red leaf in the menu bar, and its menu with eight example projects and their vulnerabilities. The menu of acme-store lists its vulnerable packages and a pull request whose checks passed">
 
 ```bash
 orchard menubar install     # Install it, or update it. From version 0.3.0, its menu offers new versions too
