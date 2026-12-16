@@ -138,6 +138,26 @@ class MenuBarInstallerTest extends TestCase
         self::assertSame($app, $installer->installed());
     }
 
+    public function testKnowsTheInstalledVersion(): void
+    {
+        self::assertNull($this->installer('Darwin')->installedVersion());
+        mkdir($this->dir . '/Applications/Orchard.app/Contents', 0755, true);
+        file_put_contents($this->dir . '/Applications/Orchard.app/Contents/Info.plist', "<key>CFBundleShortVersionString</key>\n\t<string>0.1.0</string>");
+        self::assertSame('0.1.0', $this->installer('Darwin')->installedVersion());
+
+        // Noted when installing, and forgotten when the AppImage is gone
+        $linux = $this->installer('Linux');
+        self::assertNull($linux->installedVersion());
+        $linux->install($linux->latest(), start: false);
+        self::assertSame('0.2.0', $linux->installedVersion());
+        unlink($this->dir . '/home/.local/bin/orchard-menubar.AppImage');
+        self::assertNull($linux->installedVersion());
+
+        $windows = $this->installer('Windows');
+        $windows->install($windows->latest());
+        self::assertSame('0.2.0', $windows->installedVersion());
+    }
+
     public function testRunsTheInstallerOnWindows(): void
     {
         $installer = $this->installer('Windows');
