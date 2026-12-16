@@ -259,7 +259,7 @@ class UpdateCommand extends ProjectCommand
         );
 
         if ($json) {
-            $this->reporter->renderUpdateJson($output, $results, $elapsed);
+            $this->reporter->renderUpdateJson($output, $results, $elapsed, $checks);
         } else {
             $this->reporter->renderUpdateSummary($output, $results, $elapsed);
         }

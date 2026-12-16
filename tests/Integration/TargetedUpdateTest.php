@@ -48,6 +48,26 @@ class TargetedUpdateTest extends TestCase
         self::assertStringNotContainsString('without:', $this->calls());
     }
 
+    /** As the menu bar app asks before it updates one project */
+    public function testDryRunOfOneProjectSaysWhatWouldRun(): void
+    {
+        $this->createProject('with', ['acme/bad', 'acme/good']);
+        $this->createProject('other', ['acme/bad']);
+        $this->fakeComposer(self::COMPOSER);
+
+        [$exitCode, $projects, , $checks] = $this->update([
+            '--path'    => $this->tmpDir . '/fleet/with',
+            '--security' => true,
+            '--dry-run'  => true,
+            '--check'    => ['php artisan test'],
+        ]);
+
+        self::assertSame(0, $exitCode);
+        self::assertSame(['with'], array_column($projects, 'name'));
+        self::assertSame(['acme/bad'], $projects[0]['packages']);
+        self::assertSame(['php artisan test'], $checks);
+    }
+
     public function testFullUpdateIsNotLimited(): void
     {
         $this->createProject('app', ['acme/bad']);
@@ -118,7 +138,7 @@ class TargetedUpdateTest extends TestCase
     }
 
     /**
-     * @return array{int, list<array<string, mixed>>, string}
+     * @return array{int, list<array<string, mixed>>, string, list<string>|null}
      */
     private function update(array $options): array
     {
@@ -129,7 +149,7 @@ class TargetedUpdateTest extends TestCase
         $exitCode = $tester->run(['command' => 'update', '--path' => $this->tmpDir . '/fleet', '--json' => true, ...$options]);
         $result   = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
 
-        return [$exitCode, $result['projects'] ?? [], $result['error'] ?? ''];
+        return [$exitCode, $result['projects'] ?? [], $result['error'] ?? '', $result['checks'] ?? null];
     }
 
     private function calls(): string
