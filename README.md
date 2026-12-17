@@ -112,6 +112,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 | See which projects use a package, and at which version | `orchard uses livewire/livewire` |
 | Choose projects and update them | `orchard update` |
 | Fix only known vulnerabilities | `orchard update --security` |
+| Update a project that Composer refuses to update, such as one on Laravel 10 | [`orchard update --allow-vulnerable`](docs/updating-projects.md#when-composer-blocks-vulnerable-versions) |
 | Update npm packages too, or only them | `orchard update --npm`, `orchard update --only=npm` |
 | Update one package everywhere | `orchard update --package=laravel/framework` |
 | Upgrade a package to a new major version, such as Livewire 3 to 4 | `orchard upgrade livewire/livewire --check="php artisan test" --pull-request` |

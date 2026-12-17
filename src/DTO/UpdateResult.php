@@ -38,6 +38,12 @@ final readonly class UpdateResult
         public ?string $workingCopy = null,
         /** @var array{package: string, from: string, to: string, checks: list<string>}|null A constraint that was raised, by "orchard upgrade" */
         public ?array $upgrade = null,
+        /** @var list<string> Packages without any allowed version that Composer would install, because all are vulnerable */
+        public array $blocked = [],
+        /** Whether Composer was told to install vulnerable versions, because there were no others */
+        public bool $allowedVulnerable = false,
+        /** @var array{before: int|null, after: int}|null Known vulnerabilities, if vulnerable versions were allowed */
+        public ?array $vulnerabilities = null,
     ) {}
 
     /**

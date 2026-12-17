@@ -50,6 +50,9 @@ class UpdateOrchestrator
      * @param list<string>  $npmOnly Paths of projects where only npm needs to run
      * @param array<string, array{package: string, constraint: string, dev: bool}> $requires By project path: a constraint
      *                                to require with "composer require" instead of updating
+     * @param bool          $onlyFixable If Composer blocks some of $packages, because they have no version without known
+     *                                vulnerabilities, update the others
+     * @param bool          $allowVulnerable Install vulnerable versions in projects where Composer finds no others
      * @return list<UpdateResult>
      */
     public function run(
@@ -67,6 +70,8 @@ class UpdateOrchestrator
         ?string $npm = null,
         array $npmOnly = [],
         array $requires = [],
+        bool $onlyFixable = false,
+        bool $allowVulnerable = false,
     ): array {
         if ($worktree && $this->worktrees === null) {
             throw new \LogicException('Updating in a separate copy needs a WorktreeManager');
@@ -113,6 +118,11 @@ class UpdateOrchestrator
                         'checks'    => $checks,
                         'nested'    => $trackFiles ? $this->nestedProjects($project, $projects) : null,
                         'files'     => [],
+                        'onlyFixable'     => $onlyFixable,
+                        'allowVulnerable' => $allowVulnerable,
+                        'isUpgrade'       => isset($requires[$project->path]),
+                        'allowed'         => false,
+                        'blocked'         => [],
                     ];
                 }
             }
@@ -125,6 +135,8 @@ class UpdateOrchestrator
                         packages: $running[$index]['packages'],
                         files: $running[$index]['files'],
                         workingCopy: $worktree ? $running[$index]['path'] : null,
+                        blocked: $running[$index]['blocked'],
+                        allowedVulnerable: $running[$index]['allowed'],
                     );
                     unset($running[$index]);
                     $listener?->finished($results[$index]);
@@ -382,6 +394,35 @@ class UpdateOrchestrator
     }
 
     /**
+     * Try once more in a way that Composer accepts. It changes nothing when it refuses an update.
+     *
+     * @param array<string, mixed> $job
+     * @return bool Whether another attempt was started
+     */
+    private function updateDespiteBlock(array &$job, string $message, int $timeout): bool
+    {
+        if ($job['allowVulnerable'] && !$job['allowed']) {
+            $job['allowed'] = true;
+            $job['process'] = $this->composerRunner->createUpdateProcess($job['path'], $timeout, $job['packages'], AdvisoryBlock::environment($message));
+            $job['process']->start();
+
+            return true;
+        }
+
+        $fixable = array_values(array_diff($job['packages'], $job['blocked']));
+
+        if (!$job['onlyFixable'] || $job['allowed'] || $fixable === [] || count($fixable) === count($job['packages'])) {
+            return false;
+        }
+
+        $job['packages'] = $fixable;
+        $job['process']  = $this->composerRunner->createUpdateProcess($job['path'], $timeout, $fixable);
+        $job['process']->start();
+
+        return true;
+    }
+
+    /**
      * Return the result of a running update, or null if it has not finished.
      *
      * After a successful update that changed something, this starts the checks one by one.
@@ -391,7 +432,8 @@ class UpdateOrchestrator
      *     npmBefore: array<string, string>|null, npm: bool, npmMode: string|null, npmAlone: bool,
      *     npmFiles: array<string, string|null>|null, step: string, warning: string|null,
      *     packages: list<string>, check: ?string, checks: list<string>,
-     *     nested: list<string>|null, files: list<string>
+     *     nested: list<string>|null, files: list<string>, onlyFixable: bool, allowVulnerable: bool, isUpgrade: bool,
+     *     allowed: bool, blocked: list<string>
      * } $job
      */
     private function poll(array &$job, ?string $branch, int $timeout): ?UpdateResult
@@ -427,6 +469,25 @@ class UpdateOrchestrator
 
         $output  = $process->getOutput();
         $error   = $process->getErrorOutput();
+
+        // All versions of a package are vulnerable, and Composer refuses to install them.
+        // What stops an upgrade is often another package, which only Composer's own message names.
+        if ($failure !== null && $check === null && !$job['isUpgrade'] && $job['step'] === 'composer' && ($blocked = AdvisoryBlock::packages($error . $output)) !== []) {
+            $message        = $error . $output;
+            $job['blocked'] = array_values(array_unique([...$job['blocked'], ...$blocked]));
+
+            try {
+                if ($this->updateDespiteBlock($job, $message, $timeout)) {
+                    return null;
+                }
+
+                $failure = AdvisoryBlock::REASON;
+                $error   = AdvisoryBlock::explain($message, $project);
+            } catch (ProcessException $e) {
+                $failure = 'Could not start the update';
+                $error   = $e->getMessage();
+            }
+        }
 
         // npm runs once Composer has succeeded
         if ($failure === null && $job['npm']) {

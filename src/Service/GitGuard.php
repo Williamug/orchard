@@ -180,4 +180,15 @@ class GitGuard
         return $pending;
     }
 
+
+    /**
+     * The content of a file as it was committed last, or null if it was not.
+     */
+    public function committedFile(string $path, string $file): ?string
+    {
+        $process = new Process(['git', 'show', 'HEAD:./' . $file], $path);
+        $process->run();
+
+        return $process->isSuccessful() ? $process->getOutput() : null;
+    }
 }
