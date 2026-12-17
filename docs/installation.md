@@ -82,6 +82,8 @@ orchard --version
 
 Next, [tell Orchard where your projects are](../README.md#2-tell-orchard-where-your-projects-are).
 
+`orchard` by itself shows a few commands to start with, and `orchard list` shows all of them. In a terminal, a leaf grows above them for a moment. To show it without movement, set the environment variable `ORCHARD_NO_ANIMATION=1`.
+
 ## Updating Orchard
 
 ```bash

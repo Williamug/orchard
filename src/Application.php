@@ -44,12 +44,25 @@ use Orchard\Service\SelfUpdater;
 use Orchard\Service\UpdateOrchestrator;
 use Orchard\Service\UpdatePlanner;
 use Orchard\Service\WorktreeManager;
+use Orchard\Ui\Banner;
 use Orchard\Ui\Logo;
 use Symfony\Component\Console\Application as SymfonyApplication;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
 
 class Application extends SymfonyApplication
 {
-    private const VERSION = '2.13.0';
+    private const VERSION = '2.14.0';
+
+    /** What "orchard" alone suggests. "orchard list" has all commands. */
+    private const FIRST_STEPS = [
+        'status' => 'See the state of all projects',
+        'audit'  => 'Find known vulnerabilities',
+        'update' => 'Update projects, step by step',
+        'ui'     => 'Open the dashboard in the terminal',
+        'serve'  => 'Open the dashboard in your browser',
+        'list'   => 'Show all commands',
+    ];
 
     public function __construct(?ConfigLoader $configLoader = null)
     {
@@ -91,6 +104,26 @@ class Application extends SymfonyApplication
             new MenuBarCommand(new MenuBarInstaller($orchardHome), new Scheduler($orchardHome)),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);
+    }
+
+    public function doRun(InputInterface $input, OutputInterface $output): int
+    {
+        // "orchard" alone. The list of all commands would push the picture off the screen.
+        if (
+            $input->getFirstArgument() === null
+            && !$input->hasParameterOption(['--version', '-V', '--help', '-h'], true)
+            && Banner::show($output, self::VERSION)
+        ) {
+            foreach (self::FIRST_STEPS as $command => $description) {
+                $output->writeln(sprintf('  <info>orchard %-7s</info> %s', $command, $description));
+            }
+
+            $output->writeln('');
+
+            return 0;
+        }
+
+        return parent::doRun($input, $output);
     }
 
     private static function homeDirectory(): ?string
