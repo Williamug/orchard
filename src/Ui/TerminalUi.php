@@ -206,6 +206,7 @@ class TerminalUi implements UpdateListener
                 checks: $this->dashboard->checks,
                 npm: $this->dashboard->npmMode,
                 npmOnly: $this->dashboard->npmOnly,
+                onlyFixable: $this->dashboard->security,
             );
         } catch (UpdateStoppedException) {
             $names   = array_column(array_column($this->dashboard->running, 'project'), 'name');

@@ -9,6 +9,7 @@ use Orchard\DTO\Project;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
 use Orchard\Exception\OrchardException;
+use Orchard\Service\AdvisoryBlock;
 use Orchard\Service\ConfigLoader;
 use Orchard\Service\GitPublisher;
 use Orchard\Service\NpmAuditRunner;
@@ -71,6 +72,7 @@ class UpdateCommand extends ProjectCommand
             ->addOption('interactive', 'i', InputOption::VALUE_NONE, 'Choose and confirm updates step by step (default in a terminal)')
             ->addOption('package', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Update only this package and its dependencies, such as laravel/framework or "filament/*"')
             ->addOption('security', null, InputOption::VALUE_NONE, 'Update only packages with known vulnerabilities')
+            ->addOption('allow-vulnerable', null, InputOption::VALUE_NONE, 'Where every version that composer.json allows has known vulnerabilities, install the newest one instead of failing')
             ->addOption('npm', null, InputOption::VALUE_NEGATABLE, 'Also update JavaScript packages with npm, after Composer (overrides config)')
             ->addOption('only', null, InputOption::VALUE_REQUIRED, 'Update only composer or only npm packages')
             ->addOption('check', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Command that must succeed after each update, such as "php artisan test" (overrides config)')
@@ -218,8 +220,9 @@ class UpdateCommand extends ProjectCommand
         }
 
         $elapsed = 0.0;
-        $update  = function (array $projects) use (
-            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, $commit, $openPr, $base, $npm, $npmOnly, &$elapsed,
+        $allow   = (bool) $input->getOption('allow-vulnerable');
+        $update  = function (array $projects, bool $allowVulnerable = false) use (
+            $output, $json, $dryRun, $parallel, $autoBranch, $config, $packages, $checks, $commit, $openPr, $base, $npm, $npmOnly, $security, $allow, &$elapsed,
         ): array {
             $progress = $json ? null : new UpdateProgress($output, $this->reporter);
             $start    = microtime(true);
@@ -237,9 +240,21 @@ class UpdateCommand extends ProjectCommand
                 base: $base,
                 npm: $npm,
                 npmOnly: $npmOnly,
+                onlyFixable: $security,
+                allowVulnerable: $allow || $allowVulnerable,
             );
             $elapsed += microtime(true) - $start;
             $progress?->clear();
+
+            foreach ($results as $index => $result) {
+                if ($result->allowedVulnerable && $result->status === UpdateStatus::SUCCESS) {
+                    $results[$index] = $this->planner->compare($result, $config->timeout);
+
+                    if (!$json && $results[$index]->vulnerabilities !== null) {
+                        $this->reporter->renderVulnerabilities($output, $results[$index]);
+                    }
+                }
+            }
 
             return $commit ? $this->commit($output, $results, $config->timeout, $json) : $results;
         };
@@ -556,7 +571,7 @@ class UpdateCommand extends ProjectCommand
      * Offer to run failed updates again, until none are left or the user declines.
      *
      * @param list<UpdateResult> $results
-     * @param \Closure(list<Project>): list<UpdateResult> $update
+     * @param \Closure(list<Project>, bool=): list<UpdateResult> $update The second argument allows vulnerable versions
      * @return list<UpdateResult> The latest result of every project
      */
     private function retryFailed(
@@ -568,6 +583,8 @@ class UpdateCommand extends ProjectCommand
         ?string $base,
         \Closure $update,
     ): array {
+        $hasAsked = false;
+
         while (true) {
             $failed = array_filter($results, static fn (UpdateResult $r) => $r->status === UpdateStatus::FAILED);
 
@@ -594,13 +611,23 @@ class UpdateCommand extends ProjectCommand
                 ));
             }
 
-            if ($retryable === [] || !$prompter->confirm(sprintf('Retry %d failed project(s)?', count($retryable)), false)) {
+            // Trying the same again can't help these
+            $paths   = array_column(array_column(array_filter($failed, static fn (UpdateResult $r) => $r->reason === AdvisoryBlock::REASON), 'project'), 'path');
+            $blocked = array_values(array_filter($retryable, static fn (Project $project) => in_array($project->path, $paths, true)));
+            $others  = array_values(array_filter($retryable, static fn (Project $project) => !in_array($project->path, $paths, true)));
+            $allow   = $blocked !== [] && !$hasAsked && $prompter->confirm(sprintf(
+                'Install the newest versions that composer.json allows in %d blocked project(s), although they have known vulnerabilities?',
+                count($blocked),
+            ), false);
+            $hasAsked = $hasAsked || $blocked !== [];
+
+            if (!$allow && ($others === [] || !$prompter->confirm(sprintf('Retry %d failed project(s)?', count($others)), false))) {
                 return $results;
             }
 
             $output->writeln('');
 
-            foreach ($update($retryable) as $result) {
+            foreach ($allow ? $update($blocked, true) : $update($others) as $result) {
                 foreach ($results as $index => $previous) {
                     if ($previous->project === $result->project) {
                         $results[$index] = $result;

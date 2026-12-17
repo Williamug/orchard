@@ -223,9 +223,9 @@ The oldest versions come first.
 
 ```
 Laravel and PHP versions without security fixes, now or within 90 days
-  ✖ advances       Laravel 10   no security fixes since 4 Feb 2025
+  ✖ client-portal  Laravel 10   no security fixes since 4 Feb 2025
   ✖                PHP 8.1      no security fixes since 31 Dec 2025
-  ⚠ signal-bridge  Laravel 12   security fixes only, until 24 Feb 2027
+  ⚠ booking-app    Laravel 12   security fixes only, until 24 Feb 2027
 ```
 
 - **Laravel**: the version in `composer.lock`.

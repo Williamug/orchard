@@ -135,6 +135,19 @@ class UpgradeCommandTest extends TestCase
         self::assertSame('', $this->git($path, 'branch', '--list', $this->branch));
     }
 
+    public function testKeepsComposersReasonsWhenVulnerableVersionsAreBlocked(): void
+    {
+        $reasons = 'acme/kit 1.0 requires acme/base ^1.0 -> found acme/base[1.0.0] but these were not loaded, because they are affected by security advisories ("PKSA-1111-2222-3333").'
+            . ' acme/other is locked to version 1.0.';
+        $this->fakeComposer("[ \"\$1\" = require ] && { echo '$reasons' >&2; exit 2; }\n" . self::COMPOSER);
+
+        [$exitCode, $projects] = $this->upgrade([]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame('Composer exited with code 2', $projects[1]['reason']);
+        self::assertSame($reasons, $projects[1]['error']);
+    }
+
     public function testFailedChecksKeepTheBranchToLookAt(): void
     {
         [$exitCode, $projects] = $this->upgrade(['--check' => ['false']]);

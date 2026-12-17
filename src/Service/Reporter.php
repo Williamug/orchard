@@ -121,6 +121,22 @@ class Reporter
     }
 
     /**
+     * Show what it brought to install vulnerable versions, because there were no others.
+     */
+    public function renderVulnerabilities(OutputInterface $output, UpdateResult $result): void
+    {
+        ['before' => $before, 'after' => $after] = $result->vulnerabilities ?? ['before' => null, 'after' => 0];
+
+        $output->writeln(sprintf(
+            '  <info>%s</info> <options=bold>%s</> — %s',
+            self::ICON_SUCCESS,
+            $result->project->name,
+            ($before !== null ? sprintf('%d known vulnerabilities before, <info>%d now</info>', $before, $after) : sprintf('%d known vulnerabilities now', $after))
+                . ($after > 0 ? '. The rest need newer major versions in composer.json.' : '.'),
+        ));
+    }
+
+    /**
      * Show what happened to a result after the update itself.
      */
     public function renderPublished(OutputInterface $output, UpdateResult $result, string $outcome): void
@@ -196,7 +212,7 @@ class Reporter
             '  <comment>%s</comment> <options=bold>%s</> — %s',
             self::ICON_SKIPPED,
             $result->project->name,
-            OutputFormatter::escape((string) $result->warning),
+            str_replace("\n", "\n      ", OutputFormatter::escape((string) $result->warning)),
         ));
     }
 
@@ -249,6 +265,9 @@ class Reporter
                 'branch'       => $r->branch,
                 'packages'     => $r->packages,
                 'warning'      => $r->warning,
+                // Composer installs no version of these, because all that composer.json allows are vulnerable
+                'blocked'         => $r->blocked,
+                'vulnerabilities' => $r->vulnerabilities,
                 'commit'       => $r->commit,
                 'pull_request' => $r->pullRequest,
                 'base'         => $r->base,

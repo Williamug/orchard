@@ -19,6 +19,7 @@ class UpdatePlanner
     public function __construct(
         private readonly LockFileComparer $lockFiles,
         private readonly AuditRunner $auditRunner,
+        private readonly GitGuard $gitGuard = new GitGuard(),
     ) {}
 
     /**
@@ -74,15 +75,7 @@ class UpdatePlanner
     public function verify(UpdateResult $result, int $timeout): UpdateResult
     {
         // A pull request's update ran in a separate copy
-        $project = $result->workingCopy === null ? $result->project : new Project(
-            $result->project->name,
-            $result->workingCopy,
-            $result->project->laravelVersion,
-            $result->project->phpConstraint,
-            $result->project->isGitRepo,
-            $result->project->isGitClean,
-        );
-        $audit   = $this->auditRunner->check($project, $timeout);
+        $audit = $this->auditRunner->check($this->at($result->project, $result->path()), $timeout);
 
         if ($audit->passed()) {
             return $result;
@@ -92,7 +85,66 @@ class UpdatePlanner
             ? 'Could not check for remaining vulnerabilities: ' . $audit->error
             : 'Still vulnerable: ' . implode(', ', array_unique(array_column($audit->findings, 'package')));
 
+        if ($result->blocked !== [] && !$result->allowedVulnerable && $audit->error === null) {
+            $warning .= "\n" . 'composer.json allows no version without known vulnerabilities of ' . implode(', ', $result->blocked)
+                . '. The real fix is a newer major version. Until then, --allow-vulnerable installs the newest one it allows.';
+        }
+
         // Keeps a warning from npm
         return $result->with(warning: $result->warning !== null ? $result->warning . "\n" . $warning : $warning);
+    }
+
+    /**
+     * Count the known vulnerabilities before and after an update that has not been committed yet.
+     */
+    public function compare(UpdateResult $result, int $timeout): UpdateResult
+    {
+        $after = $this->auditRunner->check($this->at($result->project, $result->path()), $timeout);
+
+        return $after->error !== null ? $result : $result->with(vulnerabilities: [
+            'before' => $this->countCommitted($result, $timeout),
+            'after'  => count($after->findings),
+        ]);
+    }
+
+    private function countCommitted(UpdateResult $result, int $timeout): ?int
+    {
+        $files = [
+            'composer.json' => $this->gitGuard->committedFile($result->path(), 'composer.json'),
+            'composer.lock' => $this->gitGuard->committedFile($result->path(), 'composer.lock'),
+        ];
+        $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'orchard-audit-' . bin2hex(random_bytes(6));
+
+        if (in_array(null, $files, true) || !@mkdir($directory, 0700)) {
+            return null;
+        }
+
+        try {
+            foreach ($files as $name => $content) {
+                file_put_contents($directory . DIRECTORY_SEPARATOR . $name, $content);
+            }
+
+            $before = $this->auditRunner->check($this->at($result->project, $directory), $timeout);
+
+            return $before->error === null ? count($before->findings) : null;
+        } finally {
+            array_map(static fn (string $name) => @unlink($directory . DIRECTORY_SEPARATOR . $name), array_keys($files));
+            @rmdir($directory);
+        }
+    }
+
+    /**
+     * The same project in another directory.
+     */
+    private function at(Project $project, string $path): Project
+    {
+        return $path === $project->path ? $project : new Project(
+            $project->name,
+            $path,
+            $project->laravelVersion,
+            $project->phpConstraint,
+            $project->isGitRepo,
+            $project->isGitClean,
+        );
     }
 }

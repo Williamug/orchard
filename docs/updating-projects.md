@@ -9,6 +9,7 @@
 - [To a new major version: `upgrade`](#to-a-new-major-version-upgrade)
 - [When a project is skipped](#when-a-project-is-skipped)
 - [When an update fails](#when-an-update-fails)
+- [When Composer blocks vulnerable versions](#when-composer-blocks-vulnerable-versions)
 
 ## The guided update
 
@@ -41,7 +42,7 @@ On Windows, or when answers are piped in, the questions are plain text. Answer w
 orchard update --security
 ```
 
-This updates only the packages with known vulnerabilities, and then checks again. If your version constraints rule out a fix, Orchard names the packages that are still vulnerable.
+This updates only the packages with known vulnerabilities, and then checks again. If your version constraints rule out a fix, Orchard names the packages that are still vulnerable. Packages that [Composer blocks](#when-composer-blocks-vulnerable-versions) don't stop the others from being fixed.
 
 ### Only certain packages
 
@@ -204,12 +205,29 @@ Orchard shows the error and continues with the other projects. The failed projec
 | Reason | Meaning |
 | :--- | :--- |
 | `Composer exited with code …` | Composer could not update the project. Its error is shown below |
+| `Composer blocks vulnerable versions` | `composer.json` allows only versions with known vulnerabilities. [See below](#when-composer-blocks-vulnerable-versions) |
 | `Check failed: …` | The update worked, but a check did not succeed |
 | `Timed out after …` | The update took longer than the [`timeout` setting](configuration.md) allows |
 | `BRANCH_FAILED` | Git could not create the update branch, or the copy for a pull request. Often the network, or a `--base` branch that doesn't exist |
 | `Not on the remote` | The project is not on the branch that the pull request is for. Push it first |
 | `AUDIT_FAILED` | `--security` could not check the project |
 | `Commit failed`, `Push failed`, `Pull request failed` | The update worked, but could not be published |
+
+## When Composer blocks vulnerable versions
+
+Recent versions of Composer refuse to install package versions with known vulnerabilities. That is a good thing, until `composer.json` allows no others. A Laravel 10 project is the usual case: Laravel 10 gets no security fixes anymore, so every version of it is blocked, and `composer update` fails for all packages.
+
+Orchard names the packages that are blocked. You have three ways on:
+
+| | What it does |
+| :--- | :--- |
+| `orchard update --security` | Updates the vulnerable packages that do have a fixed version, and leaves the blocked ones as they are |
+| `orchard update --allow-vulnerable` | Installs the newest versions that `composer.json` allows, in the projects where Composer finds no others |
+| A new major version | The real fix. See [`upgrade`](#to-a-new-major-version-upgrade), and [Laravel Shift](https://laravelshift.com) for Laravel itself |
+
+**`--allow-vulnerable` doesn't make a project safe.** The newest allowed version often has fewer known vulnerabilities than the one you have, and Orchard counts them before and after the update so that you can judge. But some remain, so plan the new major version. Composer's block on known malware stays on if your Composer version has a separate setting for it, and your `composer.json` is not changed.
+
+The guided update asks about this after the first attempt, and the answer is no unless you choose yes. There is no setting that turns it on permanently.
 
 ---
 
