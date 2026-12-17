@@ -45,7 +45,7 @@ use Symfony\Component\Console\Application as SymfonyApplication;
 
 class Application extends SymfonyApplication
 {
-    private const VERSION = '2.11.0';
+    private const VERSION = '2.11.1';
 
     public function __construct(?ConfigLoader $configLoader = null)
     {
