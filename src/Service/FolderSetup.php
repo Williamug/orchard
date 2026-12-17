@@ -6,6 +6,7 @@ namespace Orchard\Service;
 
 use Orchard\DTO\Config;
 use Orchard\Exception\OrchardException;
+use Orchard\Ui\Banner;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Helper\QuestionHelper;
 use Symfony\Component\Console\Input\InputInterface;
@@ -47,6 +48,7 @@ class FolderSetup
             return $changesProjects ? $config : $config->withBasePaths($paths);
         }
 
+        Banner::show($output);
         $output->writeln('<info>Orchard found your projects:</info>');
 
         foreach ($found as $path => [$tool, $count]) {

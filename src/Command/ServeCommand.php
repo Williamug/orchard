@@ -13,6 +13,7 @@ use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
 use Orchard\Ui\BackgroundChecks;
+use Orchard\Ui\Banner;
 use Orchard\Ui\Logo;
 use Orchard\Web\HttpServer;
 use Orchard\Web\WebDashboard;
@@ -85,6 +86,11 @@ class ServeCommand extends ProjectCommand
         }
 
         $count  = $dashboard->refresh();
+
+        // The menu bar app starts it without interaction
+        if ($input->isInteractive()) {
+            Banner::show($output, (string) $this->getApplication()?->getVersion());
+        }
 
         $output->writeln(sprintf('<info>' . Logo::NAME . ' – open http://127.0.0.1:%d in your browser</info>', $server->port));
         $output->writeln(sprintf(

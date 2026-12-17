@@ -59,6 +59,22 @@ class SelfUpdaterTest extends TestCase
         $this->assertInstallFails($this->release(hash('sha256', 'new version')), 'Self-update failed');
     }
 
+    public function testSaysWhenGitHubAnswersAgain(): void
+    {
+        $headers = ['HTTP/1.1 403 rate limit exceeded', 'X-RateLimit-Remaining: 0', 'X-RateLimit-Reset: 1000'];
+
+        self::assertStringEndsWith('Try again in 5 minutes', (string) SelfUpdater::problem($headers, 750));
+        self::assertStringEndsWith('Try again in 1 minute', (string) SelfUpdater::problem($headers, 1001));
+    }
+
+    public function testOtherResponses(): void
+    {
+        self::assertSame('GitHub answered with HTTP status 403', SelfUpdater::problem(['HTTP/1.1 403 Forbidden', 'X-RateLimit-Remaining: 12'], 0));
+        self::assertSame('GitHub answered with HTTP status 404', SelfUpdater::problem(['HTTP/1.1 302 Found', 'HTTP/1.1 404 Not Found'], 0));
+        self::assertNull(SelfUpdater::problem(['HTTP/1.1 302 Found', 'Location: https://example.com', 'HTTP/1.1 200 OK'], 0));
+        self::assertNull(SelfUpdater::problem([], 0));
+    }
+
     private function assertInstallFails(Release $release, string $message): void
     {
         try {
