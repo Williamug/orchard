@@ -51,7 +51,11 @@ You can sort, filter and search the projects. Results appear as the checks finis
 
 Open a project to see everything about it: its Laravel and PHP versions and how long they get fixes, its uncommitted files, its vulnerable Composer and npm packages with links to each advisory, and its outdated packages.
 
-<img src="images/project-page.png" alt="The page of the example project billing-api: Laravel 11 without security fixes, two uncommitted files, and its vulnerable packages">
+Above the vulnerable packages, you can narrow them down, Composer and npm together:
+- **Search vulnerabilities** looks in everything: severity, package, version, problem and CVE number. Every word has to match, so `high laravel` finds the severe problems in Laravel's packages.
+- Filter by **severity**, by **package**, or by words in the **problem** or its CVE number. Filters and search work together.
+
+<img src="images/project-page.png" alt="The page of the example project billing-api: Laravel 11 without security fixes, two uncommitted files, and its vulnerable packages, filtered to those with high severity">
 
 The page is private and read-only:
 - It cannot update or change your projects.
