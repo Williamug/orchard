@@ -26,6 +26,18 @@ final class Dashboard
     public bool $searching  = false;
     public ?string $message = null;
 
+    /** Which projects the list shows */
+    public ProjectFilter $filter = ProjectFilter::ALL;
+
+    /** Which vulnerabilities the open project's page shows */
+    public FindingFilter $findings;
+
+    /** The highlighted project, which stays highlighted when the list changes */
+    private ?ProjectRow $highlighted = null;
+
+    /** The project whose page is open, also when the filter no longer matches it */
+    private ?ProjectRow $opened = null;
+
     /** @var list<ProjectRow> */
     public array $rows;
 
@@ -66,23 +78,35 @@ final class Dashboard
         public readonly array $checks = [],
         public readonly bool $npm = false,
     ) {
-        $this->rows = array_map(static fn (Project $project) => new ProjectRow($project), $projects);
+        $this->rows     = array_map(static fn (Project $project) => new ProjectRow($project), $projects);
+        $this->findings = new FindingFilter();
     }
 
     /**
-     * @return list<ProjectRow> Rows that match the search
+     * @return list<ProjectRow> Rows that match the filter and the search
      */
     public function visibleRows(): array
     {
         return array_values(array_filter(
             $this->rows,
-            fn (ProjectRow $row) => $this->search === '' || mb_stripos($row->project->name, $this->search) !== false,
+            fn (ProjectRow $row) => $this->filter->matches($row)
+                && ($this->search === '' || mb_stripos($row->project->name, $this->search) !== false),
         ));
     }
 
     public function current(): ?ProjectRow
     {
-        return $this->visibleRows()[$this->cursor] ?? null;
+        return $this->view === View::DETAILS ? $this->opened : $this->visibleRows()[$this->cursor] ?? null;
+    }
+
+    /**
+     * Results of checks add projects to a filtered list, or remove them. Keeps the same one highlighted.
+     */
+    public function settle(): void
+    {
+        $rows         = $this->visibleRows();
+        $index        = array_search($this->highlighted, $rows, true);
+        $this->cursor = $index !== false ? $index : max(0, min($this->cursor, count($rows) - 1));
     }
 
     /**
@@ -190,12 +214,16 @@ final class Dashboard
             return Action::QUIT;
         }
 
-        return match ($this->view) {
+        $action = match ($this->view) {
             View::LIST    => $this->searching ? $this->handleSearchKey($key) : $this->handleListKey($key),
-            View::DETAILS => $this->handleDetailsKey($key),
+            View::DETAILS => $this->searching ? $this->handleFindingSearchKey($key) : $this->handleDetailsKey($key),
             View::CONFIRM => $this->handleConfirmKey($key),
             View::UPDATE  => $this->handleResultsKey($key),
         };
+
+        $this->highlighted = $this->visibleRows()[$this->cursor] ?? null;
+
+        return $action;
     }
 
     private function handleListKey(string $key): ?Action
@@ -234,12 +262,22 @@ final class Dashboard
             case '/':
                 $this->searching = true;
                 break;
+            case 'f':
+            case 'F':
+                $filters      = ProjectFilter::cases();
+                $index        = (int) array_search($this->filter, $filters, true);
+                $this->filter = $filters[($index + ($key === 'f' ? 1 : -1) + count($filters)) % count($filters)];
+                $this->cursor = 0;
+                break;
             case Key::ESCAPE:
                 $this->search = '';
+                $this->filter = ProjectFilter::ALL;
                 $this->cursor = 0;
                 break;
             case Key::ENTER:
                 if ($this->current() !== null) {
+                    $this->opened   = $this->current();
+                    $this->findings = new FindingFilter();
                     $this->open(View::DETAILS);
                 }
                 break;
@@ -254,24 +292,60 @@ final class Dashboard
 
     private function handleSearchKey(string $key): null
     {
-        if ($key === Key::ENTER || $key === Key::DOWN) {
-            $this->searching = false;
-        } elseif ($key === Key::ESCAPE) {
-            $this->searching = false;
-            $this->search    = '';
-        } elseif ($key === Key::BACKSPACE) {
-            $this->search = mb_substr($this->search, 0, -1);
-        } elseif (mb_strlen($key) === 1) {
-            $this->search .= $key;
-        }
-
+        $this->search = $this->typed($this->search, $key);
         $this->cursor = 0;
 
         return null;
     }
 
+    private function handleFindingSearchKey(string $key): null
+    {
+        $this->findings->search = $this->typed($this->findings->search, $key);
+        $this->scroll           = 0;
+
+        return null;
+    }
+
+    /**
+     * The search after a key was pressed. Some keys end typing.
+     */
+    private function typed(string $search, string $key): string
+    {
+        if (in_array($key, [Key::ENTER, Key::DOWN, Key::ESCAPE], true)) {
+            $this->searching = false;
+        }
+
+        return match (true) {
+            $key === Key::ESCAPE    => '',
+            $key === Key::BACKSPACE => mb_substr($search, 0, -1),
+            mb_strlen($key) === 1   => $search . $key,
+            default                 => $search,
+        };
+    }
+
     private function handleDetailsKey(string $key): ?Action
     {
+        $all = [...$this->opened?->audit->findings ?? [], ...$this->opened?->npm->findings ?? []];
+
+        // The first press shows everything again, the second goes back to the list
+        if ($key === Key::ESCAPE && $this->findings->isActive()) {
+            $this->findings = new FindingFilter();
+            $this->scroll   = 0;
+
+            return null;
+        }
+
+        if (in_array($key, ['/', 'f', 'F', 'p', 'P'], true)) {
+            match ($key) {
+                '/'      => $this->searching = true,
+                'f', 'F' => $this->findings->nextSeverity($all, $key === 'f' ? 1 : -1),
+                'p', 'P' => $this->findings->nextPackage($all, $key === 'p' ? 1 : -1),
+            };
+            $this->scroll = 0;
+
+            return null;
+        }
+
         if (in_array($key, [Key::ESCAPE, Key::ENTER, Key::BACKSPACE, 'q'], true)) {
             $this->open(View::LIST);
 

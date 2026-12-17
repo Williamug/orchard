@@ -6,6 +6,7 @@ namespace Orchard\Command;
 
 use Orchard\Exception\OrchardException;
 use Orchard\Service\SelfUpdater;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -36,7 +37,7 @@ class SelfUpdateCommand extends Command
             return Command::INVALID;
         }
 
-        $io->title('🍃 Orchard Self-Update');
+        $io->title(Logo::NAME . ' Self-Update');
 
         $currentVersion = $this->getApplication()->getVersion();
         $io->text("Current version: <comment>{$currentVersion}</comment>");

@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\Process\Process;
 
 /**
  * Talks to the real server over real connections.
@@ -98,6 +99,28 @@ class WebDashboardTest extends TestCase
         $this->expectExceptionMessage('Choose another one with --port');
 
         new HttpServer($server->port);
+    }
+
+    public function testUsesTheNextFreePort(): void
+    {
+        try {
+            $other = new HttpServer(8484);
+        } catch (OrchardException) {
+            // Something else on this computer already uses it
+        }
+
+        $serve = new Process([PHP_BINARY, dirname(__DIR__, 2) . '/bin/orchard', 'serve', '--no-ansi', '--path=' . $this->tmpDir]);
+        $serve->setTimeout(20);
+        $serve->start();
+
+        try {
+            $serve->waitUntil(static fn () => str_contains($serve->getOutput(), 'Press Ctrl+C'));
+
+            self::assertStringContainsString('8484', strtok($serve->getOutput(), "\n") ?: '');
+            self::assertMatchesRegularExpression('~open http://127\.0\.0\.1:(?!8484)\d+ in your browser~', $serve->getOutput());
+        } finally {
+            $serve->stop(1);
+        }
     }
 
     public function testInvalidPort(): void

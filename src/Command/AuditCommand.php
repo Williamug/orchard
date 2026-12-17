@@ -12,6 +12,7 @@ use Orchard\Service\ConfigLoader;
 use Orchard\Service\NpmAuditRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -53,7 +54,7 @@ class AuditCommand extends ProjectCommand
         $useNpm = !$input->getOption('no-npm') && $this->npmRunner->isAvailable();
 
         if (!$json) {
-            $output->writeln(sprintf('<info>🍃 Orchard – auditing %d project(s)</info>', count($projects)));
+            $output->writeln(sprintf('<info>' . Logo::NAME . ' – auditing %d project(s)</info>', count($projects)));
 
             if (!$useNpm && !$input->getOption('no-npm')) {
                 $output->writeln('<comment>npm is not installed, so JavaScript packages are not checked.</comment>');

@@ -152,7 +152,7 @@ orchard upgrade livewire/livewire --check="php artisan test" --pull-request
 ```
 
 ```
-🍃 Orchard – upgrade livewire/livewire to ^4.0, latest v4.4.13
+◢◤ Orchard – upgrade livewire/livewire to ^4.0, latest v4.4.13
 
 Project         Requires   Installed   Will require
 client-portal   ^3.0       v3.4.8      ^4.0

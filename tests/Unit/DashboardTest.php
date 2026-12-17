@@ -9,6 +9,8 @@ use Orchard\DTO\NpmAuditResult;
 use Orchard\DTO\OutdatedResult;
 use Orchard\DTO\Project;
 use Orchard\DTO\SecurityFinding;
+use Orchard\DTO\SupportState;
+use Orchard\DTO\SupportStatus;
 use Orchard\DTO\UpdateResult;
 use Orchard\Service\SupportPolicy;
 use Orchard\Ui\Action;
@@ -16,6 +18,8 @@ use Orchard\Ui\Dashboard;
 use Orchard\Ui\DashboardView;
 use Orchard\Ui\Key;
 use Orchard\Ui\Line;
+use Orchard\Ui\ProjectFilter;
+use Orchard\Ui\ProjectRow;
 use Orchard\Ui\View;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -63,6 +67,101 @@ class DashboardTest extends TestCase
 
         $this->press(Key::ESCAPE);
         self::assertCount(3, $this->dashboard->visibleRows());
+    }
+
+    public function testFilterShowsMatchingProjects(): void
+    {
+        $blog = $this->project('blog');
+        $this->dashboard->checked($blog, $this->audit($blog));
+
+        $this->press('f');
+        self::assertSame(['blog'], $this->targets());
+        self::assertStringContainsString('Show: Vulnerable   1 of 3', $this->render());
+
+        // Together with the search
+        $this->press('/', 'x', Key::ENTER);
+        self::assertStringContainsString('No project matches', $this->render());
+
+        $this->press(Key::ESCAPE);
+        self::assertCount(3, $this->dashboard->visibleRows());
+
+        $this->press('F');
+        self::assertSame(ProjectFilter::UNKNOWN, $this->dashboard->filter);
+    }
+
+    public function testEachFilter(): void
+    {
+        $old = new SupportStatus('Laravel', '10', SupportState::ENDED);
+        $row = new ProjectRow(new Project('api', '/api', 'v10.0', '^8.2', true, false, pendingUpdates: [['branch' => 'x']], laravelSupport: $old));
+        $row->outdated = OutdatedResult::success('api', '/api', [['name' => 'acme/lib']]);
+        $row->audit    = new AuditResult($row->project, [], [], 'offline');
+        $clean = new ProjectRow($this->project('blog'));
+
+        foreach (ProjectFilter::cases() as $filter) {
+            self::assertSame($filter !== ProjectFilter::VULNERABLE, $filter->matches($row), $filter->name);
+            self::assertSame($filter === ProjectFilter::ALL, $filter->matches($clean), $filter->name);
+        }
+    }
+
+    public function testHighlightedProjectStaysWhenResultsChangeTheList(): void
+    {
+        $api  = $this->project('api');
+        $shop = $this->project('shop');
+        $this->dashboard->checked($shop, $this->audit($shop));
+        $this->press('f');
+        self::assertSame(['shop'], $this->targets());
+
+        // Comes first in the list
+        $this->dashboard->checked($api, $this->audit($api));
+        $this->dashboard->settle();
+        self::assertSame(['shop'], $this->targets());
+
+        // An open page stays, even while the project is checked again
+        $this->press(Key::ENTER);
+        $this->dashboard->row($shop)->audit = null;
+        $this->dashboard->settle();
+        self::assertSame(['shop'], $this->targets());
+        self::assertStringContainsString('Checking…', $this->render());
+    }
+
+    public function testVulnerabilitiesCanBeFilteredAndSearched(): void
+    {
+        $api = $this->project('api');
+        $this->dashboard->checked($api, new AuditResult($api, [
+            new SecurityFinding('acme/lib', '1.0', 'critical', 'Takes over', 'CVE-1', null, null),
+            new SecurityFinding('acme/lib', '1.0', 'low', 'Leaks a name', 'CVE-2', null, null),
+            new SecurityFinding('other/tool', '2.0', 'low', 'Is slow', 'CVE-3', null, null),
+        ], []));
+        $this->press(Key::ENTER);
+        $shown = function (): array {
+            preg_match_all('/CVE-\d/', $this->render(height: 30), $ids);
+
+            return $ids[0];
+        };
+        self::assertSame(['CVE-1', 'CVE-2', 'CVE-3'], $shown());
+
+        $this->press('f', 'f');
+        self::assertSame(['CVE-2', 'CVE-3'], $shown());
+        $this->press('p');
+        self::assertSame(['CVE-2'], $shown());
+        self::assertStringContainsString('Severity: low   Package: acme/lib   1 of 3', $this->render());
+
+        // The first press shows everything again, and only the second one leaves
+        $this->press(Key::ESCAPE);
+        self::assertSame(['CVE-1', 'CVE-2', 'CVE-3'], $shown());
+
+        // Words in any order, from all columns. Letters do nothing else.
+        self::assertNull($this->press('/', ...str_split('slow OTHER')));
+        self::assertSame(['CVE-3'], $shown());
+        $this->press('u', Key::ENTER);
+        self::assertStringContainsString('No vulnerability matches', $this->render());
+
+        $this->press(Key::ESCAPE, Key::ESCAPE);
+        self::assertSame(View::LIST, $this->dashboard->view);
+
+        // Starts over on the next page
+        $this->press(Key::ENTER);
+        self::assertFalse($this->dashboard->findings->isActive());
     }
 
     public function testLettersDoNothingElseWhileSearching(): void
@@ -298,6 +397,16 @@ class DashboardTest extends TestCase
                 $d->rows[0]->update  = $failed;
                 $d->handleKey(Key::ENTER);
             }],
+            'filtered list' => [static function (Dashboard $d) use ($long): void {
+                $d->search = $long;
+                $d->filter = ProjectFilter::UNSUPPORTED;
+            }],
+            'filtered details' => [static function (Dashboard $d) use ($project, $long): void {
+                $d->rows[0]->project = $project;
+                $d->rows[0]->audit   = new AuditResult($project, array_fill(0, 60, new SecurityFinding($long, $long, 'high', $long, $long, null, $long)), []);
+                $d->handleKey(Key::ENTER);
+                $d->handleKey('f');
+            }],
             'confirm' => [static fn (Dashboard $d) => $d->confirm([UpdateResult::dryRun($project), $failed])],
             'update'  => [static function (Dashboard $d) use ($failed): void {
                 $d->updateStarted(1);
@@ -308,8 +417,15 @@ class DashboardTest extends TestCase
 
     #[TestWith([80, 'q quit'])]
     #[TestWith([60, 'q quit'])]
-    public function testKeyHelpIsNotCutOff(int $width, string $last): void
+    #[TestWith([92, 'q quit'])]
+    #[TestWith([60, 'esc back', true])]
+    #[TestWith([80, 'esc back', true])]
+    public function testKeyHelpIsNotCutOff(int $width, string $last, bool $open = false): void
     {
+        if ($open) {
+            $this->press(Key::ENTER);
+        }
+
         self::assertStringEndsWith($last, $this->render($width));
     }
 

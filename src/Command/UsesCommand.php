@@ -10,6 +10,7 @@ use Orchard\Service\ConfigLoader;
 use Orchard\Service\PackageFinder;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
@@ -76,7 +77,7 @@ class UsesCommand extends ProjectCommand
         }
 
         $output->writeln(sprintf(
-            '<info>🍃 Orchard – %s (%s)</info>, latest %s',
+            '<info>' . Logo::NAME . ' – %s (%s)</info>, latest %s',
             $package,
             $manager,
             $latest ?? '<comment>unknown</comment>',

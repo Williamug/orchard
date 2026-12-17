@@ -477,7 +477,13 @@ async function load() {
     const text = await response.text();
     if (text !== lastText) {
       lastText = text;
-      data = JSON.parse(text);
+      const received = JSON.parse(text);
+      // Orchard was started again, perhaps as a newer version with another page
+      if (data && data.instance !== received.instance) {
+        location.reload();
+        return;
+      }
+      data = received;
       render();
     }
     problem.hidden = true;

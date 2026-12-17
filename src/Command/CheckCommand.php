@@ -14,6 +14,7 @@ use Orchard\Service\Notifier;
 use Orchard\Service\NpmAuditRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -139,7 +140,7 @@ class CheckCommand extends ProjectCommand
         }
 
         $output->writeln(sprintf(
-            '<info>🍃 Orchard – last check %s</info> – %d of %d project(s) need attention',
+            '<info>' . Logo::NAME . ' – last check %s</info> – %d of %d project(s) need attention',
             date('Y-m-d H:i T', (int) strtotime((string) ($last['checked_at'] ?? ''))),
             count($problems),
             count($state),
@@ -260,7 +261,7 @@ class CheckCommand extends ProjectCommand
      */
     private function render(OutputInterface $output, int $projects, int $affected, int $failed, array $alerts, bool $first): void
     {
-        $output->writeln(sprintf('<info>🍃 Orchard – %s – checked %d project(s)</info>', date('Y-m-d H:i T'), $projects));
+        $output->writeln(sprintf('<info>' . Logo::NAME . ' – %s – checked %d project(s)</info>', date('Y-m-d H:i T'), $projects));
 
         if ($failed > 0) {
             $output->writeln(sprintf('<comment>%d project(s) could not be checked. Run "orchard audit" to see why.</comment>', $failed));

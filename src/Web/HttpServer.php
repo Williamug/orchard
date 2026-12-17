@@ -85,6 +85,15 @@ class HttpServer
     }
 
     /**
+     * Stop listening, so that the port is free again.
+     */
+    public function stop(): void
+    {
+        array_map($this->close(...), array_keys($this->connections));
+        fclose($this->socket);
+    }
+
+    /**
      * Windows lets several programs listen on the same port, so listening doesn't fail there.
      */
     private function isAnswering(int $port): bool
