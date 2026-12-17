@@ -38,12 +38,33 @@ class ProjectScanner
     }
 
     /**
-     * Find Laravel projects in $basePath, which can itself be one.
+     * Find Laravel projects in each base path, which can itself be one, and read their state.
      *
-     * @param list<string> $exclude
+     * @param string|list<string> $basePaths
+     * @param list<string>        $exclude
      * @return list<Project>
      */
-    public function scan(string $basePath, bool $recursive = false, array $exclude = []): array
+    public function scan(string|array $basePaths, bool $recursive = false, array $exclude = []): array
+    {
+        $found = [];
+
+        foreach ((array) $basePaths as $basePath) {
+            foreach ($this->find($basePath, $recursive, $exclude) as $path => $name) {
+                // One folder can be inside another
+                $found[realpath((string) $path) ?: $path] ??= [(string) $path, (string) $name];
+            }
+        }
+
+        return array_map(fn (array $project) => $this->inspect(...$project), array_values($found));
+    }
+
+    /**
+     * Only find the projects, which is quick.
+     *
+     * @param list<string> $exclude
+     * @return array<string, string> Names by path
+     */
+    public function find(string $basePath, bool $recursive = false, array $exclude = []): array
     {
         $paths = [];
         $depth    = $recursive ? '>= 0' : '<= 1';
@@ -80,15 +101,11 @@ class ProjectScanner
             $paths[$projectPath] = $projectName;
         }
 
-        $projects = [];
-
-        foreach ($paths as $path => $name) {
-            if (!$this->isTestExample($path, array_keys($paths))) {
-                $projects[] = $this->inspect($path, $name);
-            }
-        }
-
-        return $projects;
+        return array_filter(
+            $paths,
+            fn (string $path) => !$this->isTestExample($path, array_keys($paths)),
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

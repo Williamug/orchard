@@ -16,7 +16,7 @@ class ConfigLoader
     private const FILE_NAME = '.orchard.json';
 
     public function __construct(
-        private readonly ?string $homeDirectory,
+        public readonly ?string $homeDirectory,
     ) {}
 
     /**
@@ -38,7 +38,7 @@ class ConfigLoader
 
         foreach ($this->read($file) as $key => $value) {
             [$argument, $isValid, $expected] = match ($key) {
-                'base_path'     => ['basePath', is_string($value) && $value !== '', 'a path'],
+                'base_path'     => ['basePaths', $this->isPaths($value), 'a path, or a list of paths'],
                 'parallel'      => ['parallel', is_int($value) && $value >= 1, 'a whole number of 1 or more'],
                 'recursive'     => ['recursive', is_bool($value), 'true or false'],
                 'exclude'       => ['exclude', $this->isStringList($value), 'a list of project names'],
@@ -54,10 +54,67 @@ class ConfigLoader
                 throw OrchardException::invalidConfig(sprintf('"%s" must be %s in %s', $key, $expected, $file));
             }
 
-            $arguments[$argument] = $key === 'base_path' ? $this->expandHome($value) : $value;
+            $arguments[$argument] = $key === 'base_path' ? array_map($this->expandHome(...), (array) $value) : $value;
         }
 
         return new Config(...$arguments);
+    }
+
+    /**
+     * Change where Orchard looks for projects, and keep all other settings.
+     *
+     * @param list<string> $paths
+     * @param bool|null    $recursive Null to keep it as it is
+     * @throws OrchardException if the file is not valid, leaving it untouched, or can't be written
+     */
+    public function saveBasePaths(array $paths, ?bool $recursive = null): void
+    {
+        if ($this->homeDirectory === null) {
+            throw OrchardException::invalidConfig('your home directory is not known, so there is no place to save this');
+        }
+
+        $this->load();
+
+        $file     = $this->homeDirectory . '/' . self::FILE_NAME;
+        $settings = file_exists($file) ? $this->read($file) : [];
+        $paths    = array_map($this->shorten(...), $paths);
+
+        // First in the file, because it matters most
+        unset($settings['base_path']);
+        $settings = [...match (count($paths)) {
+            0       => [],
+            1       => ['base_path' => $paths[0]],
+            default => ['base_path' => $paths],
+        }, ...$settings];
+
+        if ($recursive !== null) {
+            $settings['recursive'] = $recursive;
+        }
+
+        $json = json_encode((object) $settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        if (@file_put_contents($file, $json . "\n", LOCK_EX) === false) {
+            throw OrchardException::invalidConfig(sprintf('cannot write %s', $file));
+        }
+    }
+
+    /**
+     * The path as people write it, with ~ for the home directory.
+     */
+    public function shorten(string $path): string
+    {
+        $home = $this->homeDirectory !== null ? rtrim($this->homeDirectory, '/\\') : '';
+
+        foreach ($home !== '' ? array_unique([$home, realpath($home) ?: $home]) : [] as $start) {
+            if ($path === $start || (str_starts_with($path, $start) && in_array($path[strlen($start)], ['/', '\\'], true))) {
+                $rest = substr($path, strlen($start));
+
+                // Works on Windows too, and needs no escaping in JSON
+                return '~' . (DIRECTORY_SEPARATOR === '\\' ? strtr($rest, '\\', '/') : $rest);
+            }
+        }
+
+        return $path;
     }
 
     /**
@@ -91,7 +148,12 @@ class ConfigLoader
             && array_filter($value, is_string(...)) === $value;
     }
 
-    private function expandHome(string $path): string
+    private function isPaths(mixed $value): bool
+    {
+        return is_string($value) ? $value !== '' : $this->isStringList($value) && $value !== [] && !in_array('', $value, true);
+    }
+
+    public function expandHome(string $path): string
     {
         return preg_match('~^\~(?=$|[/\\\\])~', $path) === 1
             ? $this->homeDirectory . substr($path, 1)

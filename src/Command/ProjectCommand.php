@@ -8,6 +8,7 @@ use Orchard\DTO\Config;
 use Orchard\DTO\Project;
 use Orchard\Exception\OrchardException;
 use Orchard\Service\ConfigLoader;
+use Orchard\Service\FolderSetup;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
 use Symfony\Component\Console\Command\Command;
@@ -55,7 +56,9 @@ abstract class ProjectCommand extends Command
         $json = $input->hasOption('json') && $input->getOption('json');
 
         try {
-            return $this->handle($input, $output, $this->configLoader->load(), $json);
+            $config = $this->prepareFolders($input, $output, $this->configLoader->load(), $json);
+
+            return $this->handle($input, $output, $config, $json);
         } catch (OrchardException $e) {
             if ($json) {
                 $this->reporter->renderErrorJson($output, $e->getMessage());
@@ -75,38 +78,59 @@ abstract class ProjectCommand extends Command
         $this->scanner->useBranchPrefix($config->branchPrefix);
 
         return $this->scanner->scan(
-            $this->resolvePath($input, $config),
+            $this->resolvePaths($input, $config),
             $this->isRecursive($input, $config),
             $this->resolveExclude($input, $config),
         );
     }
 
-    protected function resolvePath(InputInterface $input, Config $config): string
+    /**
+     * @return non-empty-list<string>
+     */
+    protected function resolvePaths(InputInterface $input, Config $config): array
     {
         $cliPath = $input->getOption('path');
 
         if ($cliPath !== null) {
-            return is_dir($cliPath) ? $cliPath : throw OrchardException::invalidPath($cliPath);
-        }
-
-        if ($config->basePath === null) {
-            return getcwd() ?: '.';
+            return is_dir($cliPath) ? [$cliPath] : throw OrchardException::invalidPath($cliPath);
         }
 
         // Checked here rather than on load, so that --path works regardless
-        if (preg_match('~^(/|\\\\\\\\|[A-Za-z]:[/\\\\])~', $config->basePath) !== 1) {
-            throw OrchardException::invalidConfig(
-                sprintf('"base_path" must be absolute or start with ~/, got "%s"', $config->basePath),
-            );
+        foreach ($config->basePaths as $path) {
+            if (preg_match('~^(/|\\\\\\\\|[A-Za-z]:[/\\\\])~', $path) !== 1) {
+                throw OrchardException::invalidConfig(sprintf('"base_path" must be absolute or start with ~/, got "%s"', $path));
+            }
+
+            if (!is_dir($path)) {
+                throw OrchardException::invalidConfig(sprintf(
+                    '"base_path" does not exist or is not a directory: %s. If it is gone for good, run: orchard unpark "%1$s"',
+                    $path,
+                ));
+            }
         }
 
-        if (!is_dir($config->basePath)) {
-            throw OrchardException::invalidConfig(
-                sprintf('"base_path" does not exist or is not a directory: %s', $config->basePath),
-            );
+        return $config->basePaths ?: [getcwd() ?: '.'];
+    }
+
+    /**
+     * The first time, find out where the projects are, unless the current folder has some.
+     */
+    private function prepareFolders(InputInterface $input, OutputInterface $output, Config $config, bool $json): Config
+    {
+        if ($input->getOption('path') !== null || $config->basePaths !== []
+            || $this->scanner->find(getcwd() ?: '.', $this->isRecursive($input, $config)) !== []) {
+            return $config;
         }
 
-        return $config->basePath;
+        return (new FolderSetup($this->configLoader, $this->scanner))->prepare($input, $output, $config, $this->changesProjects(), $json);
+    }
+
+    /**
+     * Commands that change projects only use folders that were confirmed.
+     */
+    protected function changesProjects(): bool
+    {
+        return false;
     }
 
     protected function isRecursive(InputInterface $input, Config $config): bool

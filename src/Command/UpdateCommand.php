@@ -78,6 +78,11 @@ class UpdateCommand extends ProjectCommand
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Simulate updates without running composer');
     }
 
+    protected function changesProjects(): bool
+    {
+        return true;
+    }
+
     protected function handle(InputInterface $input, OutputInterface $output, Config $config, bool $json): int
     {
         try {
@@ -110,7 +115,7 @@ class UpdateCommand extends ProjectCommand
         [$composer, $npmChoice] = $this->resolveManagers($input, $patterns);
 
         if ($projects === [] && !$json) {
-            $output->writeln('<comment>No Laravel projects found.</comment>');
+            $output->writeln(Reporter::NOTHING_FOUND);
             return Command::SUCCESS;
         }
 

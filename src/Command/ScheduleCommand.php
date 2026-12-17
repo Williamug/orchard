@@ -6,6 +6,7 @@ namespace Orchard\Command;
 
 use Orchard\Exception\OrchardException;
 use Orchard\Service\ConfigLoader;
+use Orchard\Service\FolderSetup;
 use Orchard\Service\Notifier;
 use Orchard\Service\Scheduler;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -25,6 +26,7 @@ class ScheduleCommand extends Command
      */
     public function __construct(
         private readonly ConfigLoader $configLoader,
+        private readonly FolderSetup $setup,
         private readonly Scheduler $scheduler,
         private readonly Notifier $notifier,
         private readonly ?string $binary = null,
@@ -37,7 +39,7 @@ class ScheduleCommand extends Command
         $this
             ->addOption('time', 't', InputOption::VALUE_REQUIRED, 'Time of day to check, such as 09:00', '09:00')
             ->addOption('remove', null, InputOption::VALUE_NONE, 'Stop the daily check')
-            ->addOption('path', 'p', InputOption::VALUE_REQUIRED, 'Base path to check (default: base_path in the configuration)')
+            ->addOption('path', 'p', InputOption::VALUE_REQUIRED, 'Base path to check (default: your parked folders)')
             ->addOption('recursive', 'r', InputOption::VALUE_NONE, 'Check recursively')
             ->addOption('exclude', null, InputOption::VALUE_REQUIRED, 'Comma-separated list of project names to exclude')
             ->addOption('no-npm', null, InputOption::VALUE_NONE, 'Only check Composer packages');
@@ -83,8 +85,8 @@ class ScheduleCommand extends Command
 
             // The job does not start in this directory
             $command[] = '--path=' . $real;
-        } elseif ($this->configLoader->load()->basePath === null) {
-            $output->writeln('<error>Tell Orchard where your projects are first: set "base_path" in ~/.orchard.json, or add --path.</error>');
+        } elseif ($this->setup->prepare($input, $output, $this->configLoader->load(), changesProjects: true)->basePaths === []) {
+            $output->writeln('<error>Tell Orchard where your projects are first: go to their folder and run "orchard park", or add --path.</error>');
 
             return Command::INVALID;
         }

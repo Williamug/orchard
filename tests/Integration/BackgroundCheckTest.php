@@ -14,6 +14,7 @@ use Orchard\Service\AlertDetector;
 use Orchard\Service\AuditRunner;
 use Orchard\Service\CheckHistory;
 use Orchard\Service\ConfigLoader;
+use Orchard\Service\FolderSetup;
 use Orchard\Service\GitGuard;
 use Orchard\Service\LaravelDetector;
 use Orchard\Service\LockFileComparer;
@@ -240,7 +241,9 @@ class BackgroundCheckTest extends TestCase
             };
         }, ['PATH' => '/usr/bin']);
 
-        $tester = new CommandTester(new ScheduleCommand(new ConfigLoader($this->tmpDir), $scheduler, new Notifier('Linux'), '/opt/orchard'));
+        $loader = new ConfigLoader($this->tmpDir);
+        $setup  = new FolderSetup($loader, new ProjectScanner(new LaravelDetector(), new GitGuard()));
+        $tester = new CommandTester(new ScheduleCommand($loader, $setup, $scheduler, new Notifier('Linux'), '/opt/orchard'));
         $code   = $tester->execute($options);
 
         return [$code, $tester->getDisplay()];

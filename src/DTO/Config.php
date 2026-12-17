@@ -10,8 +10,8 @@ namespace Orchard\DTO;
 final readonly class Config
 {
     public function __construct(
-        /** Directory to scan, or null for the current directory */
-        public ?string $basePath = null,
+        /** @var list<string> Directories to scan, or none for the current directory */
+        public array $basePaths = [],
         public int $parallel = 2,
         public bool $recursive = false,
         /** @var list<string> */
@@ -25,6 +25,14 @@ final readonly class Config
         /** Also update JavaScript packages with npm */
         public bool $npm = false,
     ) {}
+
+    /**
+     * @param list<string> $paths
+     */
+    public function withBasePaths(array $paths): self
+    {
+        return new self(...['basePaths' => $paths] + get_object_vars($this));
+    }
 
     /**
      * Name of today's update branch.

@@ -2,18 +2,33 @@
 
 [Orchard](../README.md) › [Documentation](README.md) › Configuration
 
-Orchard works without configuration. To save typing, put your defaults in a file named `.orchard.json` in your home directory. Most people only need this:
+Orchard works without a configuration file. It only needs to know where your projects are, and there is a command for that.
 
-```json
-{
-  "base_path": "~/sites"
-}
-```
-
+- [Where your projects are](#where-your-projects-are)
 - [All settings](#all-settings)
 - [Mistakes in the file](#mistakes-in-the-file)
 
+## Where your projects are
+
+The first time you run Orchard in a folder without projects, it looks at the folders that **Laravel Herd, Valet and Lerd** already use, and then at usual places such as `~/Sites`, `~/Code` and `~/Projects`. It shows what it found and asks whether to use it from now on.
+
+You can also tell it yourself:
+
+| Command | What it does |
+| :--- | :--- |
+| `orchard park` | Add the current folder |
+| `orchard park ~/work ~/clients` | Add these folders |
+| `orchard park --recursive` | Add it, and from now on look in all subfolders of every parked folder |
+| `orchard parked` | Show the parked folders, and those of other tools that are not parked |
+| `orchard unpark` | Remove the current folder from the list, or the ones you name. Your projects stay as they are |
+
+Orchard looks in each folder and one level deeper, as Valet does.
+
+If nobody can answer the question, as in a script or in the menu bar app, commands that only read use the folders they found. Commands that change projects, such as `orchard update`, never do: they only use folders that you parked or named with `--path`.
+
 ## All settings
+
+Other defaults go in a file named `.orchard.json` in your home directory. `orchard park` creates it, and only changes `base_path` and, with `--recursive`, `recursive`.
 
 ```json
 {
@@ -31,7 +46,7 @@ Orchard works without configuration. To save typing, put your defaults in a file
 
 | Setting | Meaning | Default | Option that overrides it |
 | :--- | :--- | :--- | :--- |
-| `base_path` | Directory with your projects. Absolute, or starting with `~/` | Current directory | `--path` |
+| `base_path` | The folder with your projects, or a list such as `["~/sites", "~/clients"]`. Absolute, or starting with `~/`. Set by [`orchard park`](#where-your-projects-are) | Current directory | `--path` |
 | `recursive` | Look in all subdirectories, not only the first level | `false` | `--recursive` turns it on |
 | `exclude` | Directory names of projects to ignore | `[]` | `--exclude` |
 | `parallel` | Projects to update at the same time, up to twice your CPU cores | `2` | `--parallel` |
