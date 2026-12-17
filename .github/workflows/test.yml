@@ -32,7 +32,7 @@ jobs:
         run: composer install --prefer-dist --no-interaction
 
       - name: Execute tests
-        run: vendor/bin/phpunit --testdox
+        run: vendor/bin/paratest
 
   phar:
     runs-on: ubuntu-latest
@@ -110,4 +110,4 @@ jobs:
           composer update --prefer-dist --no-interaction
 
       - name: Execute tests
-        run: vendor/bin/phpunit
+        run: vendor/bin/paratest
