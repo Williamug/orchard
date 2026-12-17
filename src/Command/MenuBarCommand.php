@@ -7,6 +7,7 @@ namespace Orchard\Command;
 use Orchard\Exception\OrchardException;
 use Orchard\Service\MenuBarInstaller;
 use Orchard\Service\Scheduler;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -58,7 +59,7 @@ class MenuBarCommand extends Command
             throw OrchardException::menuBarFailed(sprintf('there is no menu bar app for %s', PHP_OS_FAMILY));
         }
 
-        $output->writeln('<info>🍃 Orchard – menu bar app</info>');
+        $output->writeln('<info>' . Logo::NAME . ' – menu bar app</info>');
         $output->writeln('Looking for the latest release…');
         $release   = $this->installer->latest();
         $previous  = $this->installer->installed();

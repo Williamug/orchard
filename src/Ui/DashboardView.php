@@ -48,7 +48,7 @@ class DashboardView
         $space = $height - 5;
         $body  = match ($dashboard->view) {
             View::LIST    => $this->listBody($dashboard, $width, $space),
-            View::DETAILS => $this->scrolled($dashboard, $this->details($dashboard->current(), $width), $space),
+            View::DETAILS => $this->detailsBody($dashboard, $width, $space),
             View::CONFIRM => $this->scrolled($dashboard, $this->confirmation($dashboard, $width), $space),
             View::UPDATE  => $this->scrolled($dashboard, $this->progress($dashboard, $width), $space),
         };
@@ -70,7 +70,8 @@ class DashboardView
 
         return Line::format(
             $width,
-            [' 🍃 Orchard', self::BOLD],
+            [' ' . Logo::LEAF, Logo::STYLE],
+            [' Orchard', self::BOLD],
             [sprintf('  %d project(s)', count($dashboard->rows)), self::GRAY],
             [$vulnerable > 0 ? sprintf('  %d vulnerable', $vulnerable) : '', self::RED],
             [$selected > 0 ? sprintf('  %d selected', $selected) : '', self::CYAN],
@@ -96,8 +97,15 @@ class DashboardView
 
         $lines = [Line::format($width, [str_repeat(' ', 5) . Line::cell('Project', $nameWidth) . $header, self::GRAY])];
 
-        if ($dashboard->searching || $dashboard->search !== '') {
-            array_unshift($lines, Line::format($width, [' Search: ', self::CYAN], $dashboard->search, $dashboard->searching ? '▏' : ''));
+        if ($dashboard->searching || $dashboard->search !== '' || $dashboard->filter !== ProjectFilter::ALL) {
+            array_unshift($lines, $this->filterLine(
+                $width,
+                $dashboard->filter !== ProjectFilter::ALL ? ['Show' => $dashboard->filter->value] : [],
+                $dashboard->search,
+                $dashboard->searching,
+                count($rows),
+                count($dashboard->rows),
+            ));
         }
 
         if ($rows === []) {
@@ -125,6 +133,57 @@ class DashboardView
         }
 
         return $lines;
+    }
+
+    /**
+     * What is shown, such as " Severity: high   Search: guzzle   2 of 80"
+     *
+     * @param array<string, string> $filters By name
+     */
+    private function filterLine(int $width, array $filters, string $search, bool $searching, int $shown, int $all): string
+    {
+        $parts = [];
+
+        foreach ($filters as $name => $value) {
+            array_push($parts, [sprintf(' %s: ', $name), self::CYAN], $value . '  ');
+        }
+
+        if ($searching || $search !== '') {
+            array_push($parts, [' Search: ', self::CYAN], $search . ($searching ? '▏' : '') . '  ');
+        }
+
+        return Line::format($width, ...[...$parts, [sprintf(' %d of %d', $shown, $all), self::GRAY]]);
+    }
+
+    /**
+     * A project's page, or only its vulnerabilities while they are filtered.
+     *
+     * @return list<string>
+     */
+    private function detailsBody(Dashboard $dashboard, int $width, int $space): array
+    {
+        $row    = $dashboard->current();
+        $filter = $dashboard->findings;
+
+        if ($row === null || (!$dashboard->searching && !$filter->isActive())) {
+            return $this->scrolled($dashboard, $this->details($row, $width), $space);
+        }
+
+        $all   = [...$row->audit->findings ?? [], ...$row->npm->findings ?? []];
+        $fixed = [
+            Line::format($width, ['  ' . $row->project->name, self::BOLD], ['  ' . $row->project->path, self::GRAY]),
+            $this->filterLine(
+                $width,
+                array_filter(['Severity' => $filter->severity, 'Package' => $filter->package], static fn (?string $value) => $value !== null),
+                $filter->search,
+                $dashboard->searching,
+                count(array_filter($all, $filter->matches(...))),
+                count($all),
+            ),
+            '',
+        ];
+
+        return [...$fixed, ...$this->scrolled($dashboard, $this->allVulnerabilities($row, $width, $filter), $space - count($fixed))];
     }
 
     /**
@@ -267,23 +326,7 @@ class DashboardView
             $lines = [...$lines, Line::format($width, ['  Last update', self::CYAN]), ...$this->result($row->update, $width), ''];
         }
 
-        $lines = [...$lines, ...$this->vulnerabilities('Vulnerable Composer packages', $row->audit?->findings, $row->audit?->error, $width)];
-
-        if ($row->checksNpm) {
-            $lines[] = '';
-
-            if ($row->npm !== null && !$row->npm->checked()) {
-                $lines[] = $this->heading('Vulnerable npm packages', null, $width);
-                array_push($lines, ...$this->paragraph(ucfirst((string) $row->npm->notChecked), $width, self::GRAY));
-            } else {
-                $lines = [...$lines, ...$this->vulnerabilities('Vulnerable npm packages', $row->npm?->findings, $row->npm?->error, $width)];
-
-                if ($row->npm?->findings !== null && $row->npm->findings !== []) {
-                    array_push($lines, ...$this->paragraph('Orchard updates Composer packages only. Fix these with "npm audit fix" in the project.', $width, self::GRAY));
-                }
-            }
-        }
-
+        $lines   = [...$lines, ...$this->allVulnerabilities($row, $width)];
         $isKnown = $row->outdated !== null && !$row->outdated->failed;
         $lines[] = '';
         $lines[] = $this->heading('Outdated packages', $isKnown ? count($row->outdated->packages) : null, $width);
@@ -318,12 +361,52 @@ class DashboardView
     }
 
     /**
+     * Those of Composer, and those of npm if it checks the project.
+     *
+     * @return list<string>
+     */
+    private function allVulnerabilities(ProjectRow $row, int $width, ?FindingFilter $filter = null): array
+    {
+        $lines = $this->vulnerabilities('Vulnerable Composer packages', $row->audit?->findings, $row->audit?->error, $width, $filter);
+
+        if (!$row->checksNpm) {
+            return $lines;
+        }
+
+        $lines[] = '';
+
+        if ($row->npm !== null && !$row->npm->checked()) {
+            $lines[] = $this->heading('Vulnerable npm packages', null, $width);
+
+            return [...$lines, ...$this->paragraph(ucfirst((string) $row->npm->notChecked), $width, self::GRAY)];
+        }
+
+        $lines = [...$lines, ...$this->vulnerabilities('Vulnerable npm packages', $row->npm?->findings, $row->npm?->error, $width, $filter)];
+
+        if ($row->npm?->findings !== null && $row->npm->findings !== []) {
+            array_push($lines, ...$this->paragraph('Orchard updates Composer packages only. Fix these with "npm audit fix" in the project.', $width, self::GRAY));
+        }
+
+        return $lines;
+    }
+
+    /**
      * @param list<SecurityFinding>|null $findings Null while being checked
      * @return list<string>
      */
-    private function vulnerabilities(string $title, ?array $findings, ?string $error, int $width): array
+    private function vulnerabilities(string $title, ?array $findings, ?string $error, int $width, ?FindingFilter $filter): array
     {
+        $hasFindings = $findings !== null && $findings !== [];
+
+        if ($hasFindings && $filter !== null) {
+            $findings = array_values(array_filter($findings, $filter->matches(...)));
+        }
+
         $lines = [$this->heading($title, $findings !== null && $error === null ? count($findings) : null, $width)];
+
+        if ($hasFindings && $findings === []) {
+            $lines[] = Line::format($width, ['  No vulnerability matches', self::GRAY]);
+        }
 
         if ($findings === null) {
             $lines[] = Line::format($width, ['  Checking…', self::GRAY]);
@@ -533,10 +616,11 @@ class DashboardView
                 ? ($dashboard->npm ? 'enter update   1 2 choose   esc cancel   ↑↓ scroll' : 'enter update   esc cancel   ↑↓ scroll')
                 : 'enter back to the list',
             $dashboard->view === View::DETAILS => $width < 80
-                ? 'u update   s security fixes   esc back'
-                : '↑↓ scroll   u update   s security fixes   r reload   esc back',
+                ? '/ find  f severity  u update  s security fixes  esc back'
+                : '/ find  f severity  p package  u update  s security fixes  r reload  esc back',
             $width < 80                        => 'space select  enter open  u update  s security  q quit',
-            default                            => 'space select  a all  / find  enter open  u update  s security  r reload  q quit',
+            $width < 92                        => 'space select  / find  f filter  enter open  u update  s security  q quit',
+            default                            => 'space select  a all  / find  f filter  enter open  u update  s security  r reload  q quit',
         };
     }
 }

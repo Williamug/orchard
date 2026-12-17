@@ -30,6 +30,9 @@ class WebDashboard
 
     private int $checkedAt = 0;
 
+    /** Differs each time Orchard starts, so that open pages know when to load the new version */
+    private readonly string $instance;
+
     /**
      * @param \Closure(): list<Project> $findProjects
      */
@@ -38,7 +41,9 @@ class WebDashboard
         private readonly BackgroundChecks $checks,
         private readonly string $path,
         private readonly bool $recursive,
-    ) {}
+    ) {
+        $this->instance = bin2hex(random_bytes(8));
+    }
 
     /**
      * Look for projects and check all of them again.
@@ -117,6 +122,7 @@ class WebDashboard
     private function data(): string
     {
         return json_encode([
+            'instance'   => $this->instance,
             'checked_at' => $this->checkedAt,
             'remaining'  => $this->checks->remaining(),
             'path'       => $this->path,

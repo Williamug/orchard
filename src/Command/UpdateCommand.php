@@ -22,6 +22,7 @@ use Orchard\Service\UpdateOrchestrator;
 use Orchard\Service\UpdatePlanner;
 use Orchard\Service\UpdateProgress;
 use Orchard\Service\WorktreeManager;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -523,7 +524,7 @@ class UpdateCommand extends ProjectCommand
     private function renderHeader(OutputInterface $output, int $count, bool $dryRun, int $parallel, ?string $autoBranch, ?string $npm = null, bool $composer = true): void
     {
         $output->writeln(sprintf(
-            '<info>🍃 Orchard – updating %d project(s)%s%s</info>',
+            '<info>' . Logo::NAME . ' – updating %d project(s)%s%s</info>',
             $count,
             $dryRun ? ' <comment>[dry-run]</comment>' : '',
             $parallel > 1

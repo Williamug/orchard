@@ -21,6 +21,7 @@ use Orchard\Service\TerminalPrompter;
 use Orchard\Service\TextPrompter;
 use Orchard\Service\UpdateOrchestrator;
 use Orchard\Service\UpdateProgress;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
@@ -294,7 +295,7 @@ class UpgradeCommand extends ProjectCommand
      */
     private function renderPlan(OutputInterface $output, string $package, string $to, ?string $latest, array $planned, array $skipped): void
     {
-        $output->writeln(sprintf('<info>🍃 Orchard – upgrade %s to %s</info>%s', $package, $to, $latest !== null ? ', latest ' . $latest : ''));
+        $output->writeln(sprintf('<info>' . Logo::NAME . ' – upgrade %s to %s</info>%s', $package, $to, $latest !== null ? ', latest ' . $latest : ''));
         $output->writeln('');
 
         if ($planned !== []) {

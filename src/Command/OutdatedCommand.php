@@ -10,6 +10,7 @@ use Orchard\Service\ConfigLoader;
 use Orchard\Service\OutdatedRunner;
 use Orchard\Service\ProjectScanner;
 use Orchard\Service\Reporter;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -35,7 +36,7 @@ class OutdatedCommand extends ProjectCommand
         $projects = $this->findProjects($input, $config);
 
         if (!$json && $projects !== []) {
-            $output->writeln(sprintf('<info>🍃 Orchard – checking outdated packages for %d project(s)</info>', count($projects)));
+            $output->writeln(sprintf('<info>' . Logo::NAME . ' – checking outdated packages for %d project(s)</info>', count($projects)));
         }
 
         // Sequential for now, as this is a read-only check

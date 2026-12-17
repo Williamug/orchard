@@ -15,6 +15,7 @@ use Orchard\DTO\SupportState;
 use Orchard\DTO\SupportStatus;
 use Orchard\DTO\UpdateResult;
 use Orchard\DTO\UpdateStatus;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -26,7 +27,6 @@ class Reporter
     private const ICON_SUCCESS = '✔';
     private const ICON_SKIPPED = '⚠';
     private const ICON_FAILED  = '✖';
-    private const ICON_TREE    = '🍃';
 
     private const MAX_ERROR_LINES = 20;
     private const MAX_OTHER_FILES = 5;
@@ -211,7 +211,7 @@ class Reporter
             : sprintf('%ds', $seconds);
 
         $output->writeln('');
-        $output->writeln(sprintf('<options=bold>%s Orchard Summary</>', self::ICON_TREE));
+        $output->writeln('<options=bold>' . Logo::NAME . ' Summary</>');
         $output->writeln(str_repeat('-', 19));
         $output->writeln(sprintf('<info>%s %d updated</info>', self::ICON_SUCCESS, $counts['success']));
         $output->writeln(sprintf('<comment>%s %d skipped</comment>', self::ICON_SKIPPED, $counts['skipped']));
@@ -673,7 +673,7 @@ class Reporter
         }
 
         $output->writeln('');
-        $output->writeln(sprintf('<options=bold>%s Orchard Summary</>', self::ICON_TREE));
+        $output->writeln('<options=bold>' . Logo::NAME . ' Summary</>');
         $output->writeln(str_repeat('-', 19));
         $output->writeln(sprintf('<info>%s %d without known vulnerabilities</info>', self::ICON_SUCCESS, $passed));
         $output->writeln(sprintf('<fg=red>%s %d vulnerable</>', self::ICON_FAILED, $vulnerable));

@@ -40,15 +40,16 @@ use Orchard\Service\SelfUpdater;
 use Orchard\Service\UpdateOrchestrator;
 use Orchard\Service\UpdatePlanner;
 use Orchard\Service\WorktreeManager;
+use Orchard\Ui\Logo;
 use Symfony\Component\Console\Application as SymfonyApplication;
 
 class Application extends SymfonyApplication
 {
-    private const VERSION = '2.10.0';
+    private const VERSION = '2.11.0';
 
     public function __construct(?ConfigLoader $configLoader = null)
     {
-        parent::__construct('🍃 Orchard', self::VERSION);
+        parent::__construct(Logo::NAME, self::VERSION);
 
         $home           = self::homeDirectory();
         $configLoader ??= new ConfigLoader($home);

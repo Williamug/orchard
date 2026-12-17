@@ -89,6 +89,7 @@ class TerminalUi implements UpdateListener
             $this->dashboard->checked($project, $result);
         }
 
+        $this->dashboard->settle();
         $this->screen->draw($this->view->render($this->dashboard, ...[...$this->screen->size(), $this->checks->remaining()]));
     }
 

@@ -36,7 +36,9 @@ These options work with every command on this page, and with `update`:
 orchard serve
 ```
 
-Open the address it prints, by default `http://127.0.0.1:8484`. Use `--port` to choose another port, and `Ctrl+C` to stop.
+Open the address it prints, by default `http://127.0.0.1:8484`. If that port is in use, Orchard takes the next free one. Use `--port` to choose one yourself, and `Ctrl+C` to stop.
+
+When you update Orchard while the dashboard runs, the dashboard restarts as the new version by itself, and open pages reload. On Windows, start it again yourself.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/dashboard-dark.png">
@@ -81,11 +83,22 @@ Both dashboards check npm packages the way `orchard audit` does, if npm is insta
 | `↑` `↓` | Move, or scroll |
 | `Enter` | Open a project |
 | `Space`, `a` | Select a project, or all listed projects |
-| `/` | Find projects by name. `Esc` clears the search |
+| `/` | Find projects by name |
+| `f`, `F` | Show the next or previous group of projects: vulnerable, outdated, with uncommitted changes, with an update waiting to be merged, without security fixes for Laravel or PHP, or those that could not be checked |
+| `Esc` | Clear the search and the filter |
 | `u` | Update the selected projects, or the highlighted one if none is selected |
 | `s` | The same, but only packages with known vulnerabilities |
 | `r` | Check everything again |
 | `q` | Quit |
+
+On a project's page, you can narrow down its vulnerabilities:
+
+| Key | What it does |
+| :--- | :--- |
+| `/` | Search in severity, package, version, problem and CVE number. Every word has to match, as in `high laravel` |
+| `f`, `F` | Show only the next or previous severity |
+| `p`, `P` | Show only the next or previous package |
+| `Esc` | Show everything again. Press it once more to go back to the list |
 
 Updates are shown first and need your confirmation. In this preview, `1` and `2` switch Composer and npm packages on or off; with `s`, npm packages are fixed with `npm audit fix`. Projects with uncommitted changes are skipped, and the preview says so.
 
@@ -178,7 +191,7 @@ orchard uses vite                  # An npm package; also @inertiajs/vue3
 ```
 
 ```
-🍃 Orchard – livewire/livewire (composer), latest v4.4.13
+◢◤ Orchard – livewire/livewire (composer), latest v4.4.13
 
 Project            Requires     Installed
 client-portal      ^3.0         v3.4.8      new major version: 4
