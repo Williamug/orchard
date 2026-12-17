@@ -1,6 +1,7 @@
 {
   "output": "dist/orchard.phar",
   "compression": "GZ",
+  "stub": "build/stub.php",
   "finder": [
     {
       "in": "src"

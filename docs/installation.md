@@ -5,6 +5,7 @@
 - [Requirements](#requirements)
 - [Linux and macOS](#linux-and-macos)
 - [With Composer](#with-composer)
+- [PHP in a container](#php-in-a-container)
 - [Windows](#windows)
 - [Check that it works](#check-that-it-works)
 - [Updating Orchard](#updating-orchard)
@@ -40,6 +41,27 @@ composer global require williamug/orchard --with-all-dependencies
 `--with-all-dependencies` lets Composer update packages that Orchard shares with your other global tools, such as the Laravel installer. Without it, Composer stops if one of them is too old.
 
 Update it with `composer global update williamug/orchard`. `orchard self-update` is only for the downloaded file.
+
+## PHP in a container
+
+Some tools, such as [Lerd](https://github.com/lerd-env/lerd), replace the `php` command with one that runs PHP in a container. Orchard then can't start from `/usr/local/bin`, because the container doesn't see that folder: it says that PHP received it through a pipe, and versions before 2.11.1 stop with `unable to open phar for reading`.
+
+Run Orchard with a PHP that is installed on your computer instead. It needs PHP 8.2 or newer with `mbstring`:
+
+```bash
+/usr/bin/php --version
+/usr/bin/php /usr/local/bin/orchard --version
+```
+
+If both work, add this to your `~/.bashrc` or `~/.zshrc`, and open a new terminal:
+
+```bash
+alias orchard='TMPDIR="$HOME/.cache" /usr/bin/php /usr/local/bin/orchard'
+```
+
+`TMPDIR` is for `orchard update --pull-request`, which works in a temporary copy of each project. Lerd doesn't run PHP in `/tmp`.
+
+Installing Orchard in your home folder, such as with Composer, also lets it start inside the container. But there, your browser may not reach the dashboard of `orchard serve`, and the GitHub CLI may be missing.
 
 ## Windows
 

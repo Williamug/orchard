@@ -57,6 +57,12 @@ jobs:
       - name: Run PHAR
         run: php dist/orchard.phar scan --json
 
+      # As tools that run PHP in a container do with files they can't reach
+      - name: Explain why the PHAR can't run from a pipe
+        run: |
+          if cat dist/orchard.phar | php 2> error.txt; then exit 1; fi
+          grep "through a pipe" error.txt
+
       - name: Keep PHAR for the Windows job
         uses: actions/upload-artifact@v4
         with:
