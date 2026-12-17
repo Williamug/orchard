@@ -6,6 +6,7 @@ namespace Orchard\Command;
 
 use Orchard\Exception\OrchardException;
 use Orchard\Service\SelfUpdater;
+use Orchard\Ui\Banner;
 use Orchard\Ui\Logo;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -58,9 +59,11 @@ class SelfUpdateCommand extends Command
             }
 
             $io->text('Downloading and verifying update...');
+            $phar       = realpath(\Phar::running(false)) ?: \Phar::running(false);
+            $canWelcome = $input->isInteractive() && Banner::fits($output);
 
             // Resolve symlinks, so the PHAR is replaced and not the link to it
-            $this->updater->install($release, realpath(\Phar::running(false)) ?: \Phar::running(false));
+            $this->updater->install($release, $phar);
         } catch (OrchardException $e) {
             $io->error($e->getMessage());
             return Command::FAILURE;
@@ -69,6 +72,11 @@ class SelfUpdateCommand extends Command
         // The PHAR on disk is now a different file, so no class can be loaded from it
         // any more. Only use what has already run: text() is safe, success() is not.
         $io->text("<info>Successfully updated to {$release->version}!</info>");
+
+        // The new version introduces itself. It is a separate process, so it loads its own classes.
+        if ($canWelcome) {
+            passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phar));
+        }
 
         return Command::SUCCESS;
     }

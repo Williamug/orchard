@@ -42,18 +42,22 @@ final class Banner
         8 => ['Orchard', Logo::STYLE],
     ];
 
+    private static bool $wasShown = false;
+
     /**
      * Show the banner if someone is looking at a terminal that can draw it.
+     * Once is enough for a command.
      *
      * @return bool Whether it was shown
      */
     public static function show(OutputInterface $output, string $version = ''): bool
     {
-        $terminal = new Terminal();
-
-        if (!self::fits($output, $terminal->getWidth())) {
+        if (self::$wasShown || !self::fits($output)) {
             return false;
         }
+
+        self::$wasShown = true;
+        $terminal       = new Terminal();
 
         $output->writeln('');
 
@@ -109,13 +113,13 @@ final class Banner
         return $lines;
     }
 
-    private static function fits(OutputInterface $output, int $width): bool
+    public static function fits(OutputInterface $output): bool
     {
         return $output instanceof StreamOutput
             && $output->isDecorated()
             && $output->getVerbosity() >= OutputInterface::VERBOSITY_NORMAL
             && stream_isatty($output->getStream())
-            && $width >= self::WIDTH + 2
+            && (new Terminal())->getWidth() >= self::WIDTH + 2
             // Fonts of the Linux console and the old Windows console have no braille
             && getenv('TERM') !== 'linux'
             && (PHP_OS_FAMILY !== 'Windows' || getenv('WT_SESSION') !== false);
