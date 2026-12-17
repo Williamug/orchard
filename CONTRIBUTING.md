@@ -12,7 +12,7 @@ php bin/orchard --version
 ## Tests
 
 ```bash
-./vendor/bin/phpunit
+composer test
 ```
 
 They use real git repositories and processes in temporary directories. Composer and the GitHub CLI are replaced by scripts, so nothing is downloaded or published. Tests that need a Unix shell are skipped on Windows.
