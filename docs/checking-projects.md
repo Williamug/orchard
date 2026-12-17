@@ -18,7 +18,7 @@ Nothing on this page changes your projects, except updates that you confirm in `
 orchard scan
 ```
 
-A project is a directory whose `composer.json` requires `laravel/framework`. Orchard looks in your [`base_path`](configuration.md), or in the current directory if you haven't set one, and in the directories directly inside it.
+A project is a directory whose `composer.json` requires `laravel/framework`. Orchard looks in your [parked folders](configuration.md#where-your-projects-are), or in the current directory if you haven't parked any, and in the directories directly inside them.
 
 These options work with every command on this page, and with `update`:
 
@@ -149,7 +149,7 @@ Only what is new is reported: the first check notes what is already known, and e
 | Option | Meaning |
 | :--- | :--- |
 | `--time=18:30` | Check at another time of day |
-| `--path=~/work` | Check another folder. By default, the job uses `base_path` from [your configuration](configuration.md), which it needs if you leave this out |
+| `--path=~/work` | Check another folder. By default, the job checks your [parked folders](configuration.md#where-your-projects-are), and needs at least one if you leave this out |
 | `--recursive`, `--exclude=demo`, `--no-npm` | Passed on to every check |
 | `--remove` | Stop the daily check |
 

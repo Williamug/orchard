@@ -59,8 +59,7 @@ class ServeCommand extends ProjectCommand
             throw OrchardException::invalidConfig('--port must be a number from 0 to 65535');
         }
 
-        $path      = $this->resolvePath($input, $config);
-        $path      = realpath($path) ?: $path;
+        $paths     = array_map(static fn (string $path) => realpath($path) ?: $path, $this->resolvePaths($input, $config));
         $dashboard = new WebDashboard(
             fn () => $this->findProjects($input, $config),
             new BackgroundChecks(
@@ -70,7 +69,7 @@ class ServeCommand extends ProjectCommand
                 $config->timeout,
                 $this->npmRunner->isAvailable() ? $this->npmRunner : null,
             ),
-            $path,
+            implode("\n", $paths),
             $this->isRecursive($input, $config),
         );
         $server = $port !== null ? new HttpServer($port) : $this->listenOnFreePort();
@@ -89,9 +88,9 @@ class ServeCommand extends ProjectCommand
 
         $output->writeln(sprintf('<info>' . Logo::NAME . ' – open http://127.0.0.1:%d in your browser</info>', $server->port));
         $output->writeln(sprintf(
-            $count > 0 ? 'Found %d Laravel project(s) in %s' : '<comment>Found %d Laravel projects in %s. Use --path to look somewhere else.</comment>',
+            $count > 0 ? 'Found %d Laravel project(s) in %s' : '<comment>Found %d Laravel projects in %s. Go to the folder with your projects and run "orchard park".</comment>',
             $count,
-            OutputFormatter::escape($path),
+            OutputFormatter::escape(implode(', ', $paths)),
         ));
         $output->writeln('Only this computer can reach it. Press Ctrl+C to stop.');
 

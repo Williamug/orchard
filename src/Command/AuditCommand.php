@@ -47,7 +47,7 @@ class AuditCommand extends ProjectCommand
         $projects = $this->findProjects($input, $config);
 
         if ($projects === [] && !$json) {
-            $output->writeln('<comment>No Laravel projects found.</comment>');
+            $output->writeln(Reporter::NOTHING_FOUND);
             return Command::SUCCESS;
         }
 

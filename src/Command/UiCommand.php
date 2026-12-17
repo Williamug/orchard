@@ -47,6 +47,11 @@ class UiCommand extends ProjectCommand
         $this->addProjectOptions();
     }
 
+    protected function changesProjects(): bool
+    {
+        return true;
+    }
+
     protected function handle(InputInterface $input, OutputInterface $output, Config $config, bool $json): int
     {
         if (!$input->isInteractive() || !TerminalPrompter::isSupported($output)) {
@@ -56,7 +61,7 @@ class UiCommand extends ProjectCommand
         $projects = $this->findProjects($input, $config);
 
         if ($projects === []) {
-            $output->writeln('<comment>No Laravel projects found.</comment>');
+            $output->writeln(Reporter::NOTHING_FOUND);
             return Command::SUCCESS;
         }
 

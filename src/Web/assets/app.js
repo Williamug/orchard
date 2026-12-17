@@ -342,8 +342,8 @@ function nothingFound() {
       ? 'Orchard looked in this folder and everything below it:'
       : 'Orchard looked in this folder and the folders directly inside it:'),
     el('pre', {}, data.path),
-    el('p', {}, 'If your projects are somewhere else, stop Orchard with Ctrl+C and start it with their folder:'),
-    el('pre', {}, 'orchard serve --path=path/to/your/projects'),
+    el('p', {}, 'If your projects are somewhere else, stop Orchard with Ctrl+C, go to their folder, and run:'),
+    el('pre', {}, 'orchard park\norchard serve'),
     data.recursive ? null : el('p', { class: 'muted' }, 'Add --recursive if they are deeper inside it.'));
 }
 

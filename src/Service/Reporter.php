@@ -26,6 +26,9 @@ class Reporter
     // Icons
     private const ICON_SUCCESS = '✔';
     private const ICON_SKIPPED = '⚠';
+    /** Shown by every command that finds no project */
+    public const NOTHING_FOUND = '<comment>No Laravel projects found. Go to the folder with your projects and run "orchard park".</comment>';
+
     private const ICON_FAILED  = '✖';
 
     private const MAX_ERROR_LINES = 20;
@@ -279,7 +282,7 @@ class Reporter
     public function renderStatusHuman(OutputInterface $output, array $results): void
     {
         if (empty($results)) {
-            $output->writeln('<comment>No Laravel projects found.</comment>');
+            $output->writeln(self::NOTHING_FOUND);
             return;
         }
 
@@ -449,7 +452,7 @@ class Reporter
     public function renderScanHuman(OutputInterface $output, array $projects): void
     {
         if (empty($projects)) {
-            $output->writeln('<comment>No Laravel projects found.</comment>');
+            $output->writeln(self::NOTHING_FOUND);
             return;
         }
 
@@ -501,7 +504,7 @@ class Reporter
     public function renderOutdatedHuman(OutputInterface $output, array $results): void
     {
         if (empty($results)) {
-            $output->writeln('<comment>No Laravel projects found.</comment>');
+            $output->writeln(self::NOTHING_FOUND);
             return;
         }
 

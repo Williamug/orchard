@@ -69,6 +69,11 @@ class UpgradeCommand extends ProjectCommand
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Show what would be upgraded, without changing anything');
     }
 
+    protected function changesProjects(): bool
+    {
+        return true;
+    }
+
     protected function handle(InputInterface $input, OutputInterface $output, Config $config, bool $json): int
     {
         $package = strtolower(trim((string) $input->getArgument('package')));

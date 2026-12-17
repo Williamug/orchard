@@ -7,6 +7,8 @@ namespace Orchard;
 use Orchard\Command\AuditCommand;
 use Orchard\Command\CheckCommand;
 use Orchard\Command\OutdatedCommand;
+use Orchard\Command\ParkCommand;
+use Orchard\Command\ParkedCommand;
 use Orchard\Command\ScanCommand;
 use Orchard\Command\MenuBarCommand;
 use Orchard\Command\ScheduleCommand;
@@ -14,6 +16,7 @@ use Orchard\Command\SelfUpdateCommand;
 use Orchard\Command\ServeCommand;
 use Orchard\Command\StatusCommand;
 use Orchard\Command\UiCommand;
+use Orchard\Command\UnparkCommand;
 use Orchard\Command\UpdateCommand;
 use Orchard\Command\UpgradeCommand;
 use Orchard\Command\UsesCommand;
@@ -22,6 +25,7 @@ use Orchard\Service\AuditRunner;
 use Orchard\Service\CheckHistory;
 use Orchard\Service\ComposerRunner;
 use Orchard\Service\ConfigLoader;
+use Orchard\Service\FolderSetup;
 use Orchard\Service\GitBranchManager;
 use Orchard\Service\GitGuard;
 use Orchard\Service\GitPublisher;
@@ -45,7 +49,7 @@ use Symfony\Component\Console\Application as SymfonyApplication;
 
 class Application extends SymfonyApplication
 {
-    private const VERSION = '2.11.1';
+    private const VERSION = '2.12.0';
 
     public function __construct(?ConfigLoader $configLoader = null)
     {
@@ -70,6 +74,9 @@ class Application extends SymfonyApplication
         $orchardHome  = $home ?? sys_get_temp_dir();
 
         $this->addCommands([
+            new ParkCommand($configLoader, $scanner),
+            new ParkedCommand($configLoader, $scanner),
+            new UnparkCommand($configLoader),
             new ScanCommand($configLoader, $scanner, $reporter),
             new StatusCommand($configLoader, $scanner, $reporter, $composer),
             new UpdateCommand($configLoader, $scanner, $reporter, $orchestrator, $planner, new GitPublisher($gitGuard, $branches, $worktrees), $worktrees, new NpmUpdater(), $npmRunner),
@@ -80,7 +87,7 @@ class Application extends SymfonyApplication
             new UsesCommand($configLoader, $scanner, $reporter, new PackageFinder()),
             new UpgradeCommand($configLoader, $scanner, $reporter, $orchestrator, new GitPublisher($gitGuard, $branches, $worktrees), new PackageFinder()),
             new CheckCommand($configLoader, $scanner, $reporter, $auditRunner, $npmRunner, new AlertDetector(), new CheckHistory($orchardHome . '/.orchard/last-check.json'), $notifier),
-            new ScheduleCommand($configLoader, new Scheduler($orchardHome), $notifier),
+            new ScheduleCommand($configLoader, new FolderSetup($configLoader, $scanner), new Scheduler($orchardHome), $notifier),
             new MenuBarCommand(new MenuBarInstaller($orchardHome), new Scheduler($orchardHome)),
             new SelfUpdateCommand(new SelfUpdater()),
         ]);

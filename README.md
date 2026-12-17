@@ -66,19 +66,18 @@ On Windows, with Composer, or from source, see [Installation](docs/installation.
 
 ### 2. Tell Orchard where your projects are
 
-Create a file named `.orchard.json` in your home directory, with the folder that contains your projects:
-
-```json
-{
-  "base_path": "~/sites"
-}
-```
-
-Check that Orchard finds them:
-
 ```bash
 orchard scan
 ```
+
+If you use Laravel Herd, Valet or Lerd, Orchard finds the folders you already use there, and asks whether to keep using them. Otherwise, go to the folder with your projects and park it, as you would with Valet:
+
+```bash
+cd ~/sites
+orchard park
+```
+
+That's all. Every command now works from any folder.
 
 ### 3. See how they are doing
 
@@ -102,6 +101,7 @@ Not ready yet? `orchard update --dry-run` shows what would happen without changi
 
 | I want to… | Command |
 | :--- | :--- |
+| Add another folder with projects, or see which ones Orchard uses | `orchard park`, `orchard parked` |
 | See all projects in my browser | `orchard serve` |
 | See and update projects on one screen in the terminal | `orchard ui` |
 | List known vulnerabilities, in Composer and npm packages | `orchard audit` |

@@ -46,8 +46,9 @@ Update many projects at once, run their tests, and get a commit or pull request 
 
 ## 4. [Configuration](configuration.md)
 
-Save your defaults in `~/.orchard.json`.
+Tell Orchard where your projects are with `orchard park`, and save your defaults in `~/.orchard.json`.
 
+- [Where your projects are](configuration.md#where-your-projects-are)
 - [All settings](configuration.md#all-settings)
 - [Mistakes in the file](configuration.md#mistakes-in-the-file)
 

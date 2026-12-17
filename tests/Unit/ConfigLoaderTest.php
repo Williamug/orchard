@@ -40,7 +40,7 @@ class ConfigLoaderTest extends TestCase
             "checks": ["php artisan test"], "npm": true
         }');
 
-        self::assertEquals(new Config('/srv/sites', 4, true, ['old'], 300, true, 'chore/deps', ['php artisan test'], true), $config);
+        self::assertEquals(new Config(['/srv/sites'], 4, true, ['old'], 300, true, 'chore/deps', ['php artisan test'], true), $config);
     }
 
     public function testMissingSettingsKeepTheirDefaults(): void
@@ -52,7 +52,7 @@ class ConfigLoaderTest extends TestCase
     #[DataProvider('basePaths')]
     public function testExpandsHomeDirectoryInBasePath(string $configured, string $suffix): void
     {
-        self::assertSame($this->home . $suffix, $this->load(json_encode(['base_path' => $configured]))->basePath);
+        self::assertSame([$this->home . $suffix, '/srv'], $this->load(json_encode(['base_path' => [$configured, '/srv']]))->basePaths);
     }
 
     public static function basePaths(): array
@@ -62,7 +62,38 @@ class ConfigLoaderTest extends TestCase
 
     public function testDoesNotExpandOtherUsersHomeDirectory(): void
     {
-        self::assertSame('~bob/Sites', $this->load('{"base_path": "~bob/Sites"}')->basePath);
+        self::assertSame(['~bob/Sites'], $this->load('{"base_path": "~bob/Sites"}')->basePaths);
+    }
+
+    public function testSavingFoldersKeepsOtherSettings(): void
+    {
+        $loader = new ConfigLoader($this->home);
+        $file   = $this->home . '/.orchard.json';
+        $loader->saveBasePaths([$this->home . '/Sites']);
+        self::assertSame("{\n    \"base_path\": \"~/Sites\"\n}\n", file_get_contents($file));
+
+        file_put_contents($file, '{"checks": ["php artisan test"], "exclude": []}');
+        $loader->saveBasePaths([$this->home . '/Sites', '/srv'], true);
+        self::assertSame(
+            ['base_path' => ['~/Sites', '/srv'], 'checks' => ['php artisan test'], 'exclude' => [], 'recursive' => true],
+            json_decode((string) file_get_contents($file), true),
+        );
+
+        $loader->saveBasePaths([]);
+        self::assertSame([], $loader->load()->basePaths);
+        self::assertSame(['php artisan test'], $loader->load()->checks);
+    }
+
+    public function testSavingLeavesABrokenFileAlone(): void
+    {
+        file_put_contents($this->home . '/.orchard.json', '{bad');
+
+        try {
+            (new ConfigLoader($this->home))->saveBasePaths(['/srv']);
+            self::fail('Should not save');
+        } catch (OrchardException) {
+            self::assertSame('{bad', file_get_contents($this->home . '/.orchard.json'));
+        }
     }
 
     #[DataProvider('invalidFiles')]
@@ -83,6 +114,8 @@ class ConfigLoaderTest extends TestCase
             'scalar'              => ['5', 'must contain a JSON object'],
             'misspelled setting'  => ['{"exlude": ["app"]}', 'unknown setting "exlude"'],
             'base_path type'      => ['{"base_path": null}', '"base_path" must be a path'],
+            'base_path no list'   => ['{"base_path": []}', '"base_path" must be a path, or a list of paths'],
+            'base_path empty'     => ['{"base_path": ["~/a", ""]}', '"base_path" must be a path, or a list of paths'],
             'parallel zero'       => ['{"parallel": 0}', '"parallel" must be a whole number of 1 or more'],
             'parallel string'     => ['{"parallel": "4"}', '"parallel" must be a whole number'],
             'recursive type'      => ['{"recursive": "yes"}', '"recursive" must be true or false'],
