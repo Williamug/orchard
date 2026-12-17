@@ -4,7 +4,8 @@
 // A PHAR reads itself, so it can't run from a pipe. Some tools that run PHP in a container,
 // such as Lerd, pass files outside the home directory that way.
 if (!is_file(__FILE__)) {
-    fwrite(STDERR, <<<'TEXT'
+    // The constant STDERR doesn't exist in PHP 8.2 when a script comes from a pipe
+    file_put_contents('php://stderr', <<<'TEXT'
         PHP received Orchard through a pipe instead of as a file, so it can't start.
 
         Your "php" command probably runs PHP in a container that can't see the folder Orchard is in.
