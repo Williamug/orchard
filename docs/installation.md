@@ -34,8 +34,10 @@ If you have a directory of your own in your `PATH`, such as `~/.local/bin`, you 
 If Composer's global `vendor/bin` directory is in your `PATH`:
 
 ```bash
-composer global require williamug/orchard
+composer global require williamug/orchard --with-all-dependencies
 ```
+
+`--with-all-dependencies` lets Composer update packages that Orchard shares with your other global tools, such as the Laravel installer. Without it, Composer stops if one of them is too old.
 
 Update it with `composer global update williamug/orchard`. `orchard self-update` is only for the downloaded file.
 
