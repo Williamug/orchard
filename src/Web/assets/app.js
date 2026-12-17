@@ -15,6 +15,10 @@ let lastText = '';
 let timer = 0;
 let refreshing = false;
 const view = { search: '', filter: 'all', sort: 'severity', descending: true };
+// Which vulnerabilities a project's page shows. Starts over on another project's page.
+const NO_PICK = { search: '', severity: '', package: '', problem: '' };
+let pick = { ...NO_PICK };
+let pickPath = '';
 
 /** Text is always set as text and never as HTML, because it comes from projects and advisories. */
 function el(tag, attributes = {}, ...children) {
@@ -201,6 +205,69 @@ function vulnerabilityTable(list) {
   ]));
 }
 
+const isPicking = () => Object.values(pick).some((value) => value.trim() !== '');
+
+/** Every word has to be there, in any order */
+const hasWords = (text, words) => words.toLowerCase().split(/\s+/).every((word) => text.toLowerCase().includes(word));
+
+function isPicked(finding) {
+  const problem = `${finding.title} ${finding.id ?? ''}`;
+  return (!pick.severity || finding.severity === pick.severity)
+    && (!pick.package || finding.package === pick.package)
+    && hasWords(problem, pick.problem.trim())
+    && hasWords(`${finding.severity} ${finding.package} ${finding.version ?? ''} ${problem}`, pick.search.trim());
+}
+
+/** The vulnerabilities that match, or a line that says none of them does */
+function pickedTable(list) {
+  const picked = list.filter(isPicked);
+  return picked.length ? vulnerabilityTable(picked) : el('p', { class: 'empty' }, 'No vulnerability matches.');
+}
+
+/** The vulnerable packages, with filters for Composer and npm together */
+function vulnerabilitySections(project) {
+  const all = allFindings(project);
+  const sections = () => [
+    el('h3', {}, 'Vulnerable Composer packages'),
+    card(project.vulnerabilities, findings(project).length, 'No known vulnerabilities.', () => pickedTable(findings(project))),
+    ...npmSection(project),
+  ];
+  // Stays during a new check, when there are no results for a moment
+  if (all.length < 2 && !isPicking()) return sections();
+
+  const results = el('div', {}, ...sections());
+  const count = el('span', { class: 'muted', role: 'status' });
+  const clear = el('button', { type: 'button', id: 'pick-clear', onclick: () => { pick = { ...NO_PICK }; render(); document.getElementById('pick-search')?.focus(); } }, 'Clear');
+  const showCount = () => {
+    count.textContent = isPicking() && all.length ? `${all.filter(isPicked).length} of ${all.length}` : '';
+    clear.hidden = !isPicking();
+  };
+  const change = (name) => (event) => {
+    pick[name] = event.target.value;
+    results.replaceChildren(...sections());
+    showCount();
+  };
+  const input = (name, label) => el('input', {
+    type: 'search', id: `pick-${name}`, placeholder: label, 'aria-label': label, value: pick[name], oninput: change(name),
+  });
+  // Keeps the chosen value, even if a new check no longer finds it
+  const select = (name, label, values) => el('select', { id: `pick-${name}`, 'aria-label': label, onchange: change(name) },
+    el('option', { value: '' }, label),
+    ...[...new Set([...values, pick[name]])].filter(Boolean).map((value) => el('option', { value, selected: value === pick[name] },
+      `${value} (${all.filter((finding) => finding[name] === value).length})`)));
+
+  showCount();
+  return [
+    el('div', { class: 'filters picks', role: 'search', 'aria-label': 'Vulnerabilities' },
+      input('search', 'Search vulnerabilities'),
+      select('severity', 'All severities', all.map((finding) => finding.severity)),
+      select('package', 'All packages', all.map((finding) => finding.package).sort((a, b) => a.localeCompare(b))),
+      input('problem', 'Problem or CVE'),
+      count, clear),
+    results,
+  ];
+}
+
 function npmSection(project) {
   const npm = project.npm;
   if (!npm) return [];
@@ -211,7 +278,7 @@ function npmSection(project) {
   }
   return [
     heading,
-    card(npm.checking ? null : npm, npmFindings(project).length, 'No known vulnerabilities.', () => vulnerabilityTable(npmFindings(project))),
+    card(npm.checking ? null : npm, npmFindings(project).length, 'No known vulnerabilities.', () => pickedTable(npmFindings(project))),
     ...(npmFindings(project).length
       ? [el('p', { class: 'muted small' }, 'Orchard updates Composer packages only. Fix these with "npm audit fix" in the project.')]
       : []),
@@ -344,9 +411,7 @@ function detailView(project) {
       el('h3', {}, `Uncommitted files (${project.uncommitted.length})`),
       el('div', { class: 'card' }, fileList(project.uncommitted)),
     ] : []),
-    el('h3', {}, 'Vulnerable Composer packages'),
-    card(project.vulnerabilities, findings(project).length, 'No known vulnerabilities.', () => vulnerabilityTable(findings(project))),
-    ...npmSection(project),
+    ...vulnerabilitySections(project),
     el('h3', {}, 'Outdated packages'),
     card(project.outdated, outdated(project).length, 'Everything is up to date.', () => table(
       ['Package', 'Installed', 'Latest', ''],
@@ -380,7 +445,12 @@ function render() {
   const main = document.getElementById('main');
   const project = selectedProject();
   const focused = main.contains(document.activeElement) ? document.activeElement : null;
-  const caret = focused?.id === 'search' ? focused.selectionStart : null;
+  const caret = focused?.type === 'search' ? focused.selectionStart : null;
+
+  if (project && project.path !== pickPath) {
+    pick = { ...NO_PICK };
+    pickPath = project.path;
+  }
 
   document.title = project ? `${project.name} – Orchard` : 'Orchard';
   main.replaceChildren(...(project ? detailView(project) : listView()));

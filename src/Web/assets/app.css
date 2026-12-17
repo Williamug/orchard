@@ -74,6 +74,9 @@ h1 a { display: flex; align-items: center; gap: 8px; color: inherit; text-decora
 
 .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .filters input { flex: 1 1 200px; max-width: 320px; }
+.picks { align-items: center; margin: 28px 0 0; }
+.picks select { max-width: 260px; }
+.picks + div > h3:first-child { margin-top: 18px; }
 
 .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; overflow-x: auto; margin-bottom: 20px; }
 table { width: 100%; border-collapse: collapse; }
