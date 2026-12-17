@@ -84,3 +84,30 @@ jobs:
 
       - name: Run PHAR
         run: php orchard.phar scan --json
+
+  # composer.lock holds Symfony 7, for PHP 8.2. Installed with Composer next to
+  # other tools, such as the Laravel installer, Orchard gets Symfony 8.
+  symfony-8:
+    runs-on: ubuntu-latest
+    name: Symfony 8
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      # Box only builds the PHAR, and does not support Symfony 8
+      - name: Install dependencies with Symfony 8
+        run: |
+          composer config --unset platform.php
+          composer remove --dev humbug/box --no-update --no-interaction
+          composer require "symfony/console:^8.0" "symfony/finder:^8.0" "symfony/process:^8.0" --no-update --no-interaction
+          composer update --prefer-dist --no-interaction
+
+      - name: Execute tests
+        run: vendor/bin/phpunit
